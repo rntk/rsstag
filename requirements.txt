@@ -4,14 +4,12 @@ aiosignal==1.4.0
 annotated-types==0.7.0
 anthropic==0.84.0
 anyio==4.14.2
-async-timeout==5.0.1
 attrs==25.4.0
 certifi==2026.10.18
 click==8.3.1
 cerebras_cloud_sdk
 distro==1.9.0
 dnspython==2.9.2
-exceptiongroup==1.2.2
 frozenlist==1.8.0
 gensim==4.4.0
 h11==0.16.0
