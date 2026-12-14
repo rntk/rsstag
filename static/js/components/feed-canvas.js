@@ -2,6 +2,7 @@
 
 import { PageMeta, countPostsMeta } from './page-meta.js';
 import { TopicTagsDialog } from './topic-tags.js';
+import { CanvasTopicTagsCloud } from './canvas-topic-tags-cloud.js';
 
 /** Fired on `#feed_canvas` when the toolbar moves it and its cached rect goes stale. */
 const CANVAS_OFFSET_EVENT = 'canvas:offsetchange';
@@ -350,10 +351,21 @@ class FeedCanvas {
     this.hoverLayout = null;
     this.pageMeta = new PageMeta();
     this.topicTags = new TopicTagsDialog();
+    /** @type {CanvasTopicTagsCloud|null} */
+    this.tagsCloud = null;
+    this.cardHovered = false;
   }
 
   init() {
     if (!this.root || !this.viewport || !this.document || !this.rail || !this.cards) return;
+    this.tagsCloud = new CanvasTopicTagsCloud({
+      root: this.root,
+      getTransform: () => ({ x: this.x, y: this.y, scale: this.scale }),
+      getPostsLeft: () => document.getElementById('canvas_posts')?.offsetLeft || 0,
+      onHide: () => {
+        if (!this.cardHovered) this.setHoverLayout(null);
+      },
+    });
     this.updatePageMeta();
     this.renderLevelButtons();
     this.buildSentenceIndex();
@@ -390,6 +402,8 @@ class FeedCanvas {
     this.levels?.replaceChildren();
     this.renderLevelButtons();
     this.sentenceMetrics.clear();
+    this.tagsCloud?.hide();
+    this.tagsCloud?.clearCache();
     this.buildSentenceIndex();
     this.bindOriginalLinks();
     this.updatePageMeta();
@@ -464,7 +478,11 @@ class FeedCanvas {
 
   bindEvents() {
     this.root?.addEventListener('pointerdown', (event) => {
-      if (event.button !== 0 || event.target.closest('a, button, .canvas-topic-card')) return;
+      if (
+        event.button !== 0 ||
+        event.target.closest('a, button, .canvas-topic-card, .canvas-topic-tags-cloud')
+      )
+        return;
       this.drag = {
         pointerId: event.pointerId,
         x: event.clientX,
@@ -557,6 +575,7 @@ class FeedCanvas {
     };
     window.addEventListener('resize', () => {
       invalidateRootRect();
+      this.tagsCloud?.updatePosition();
       window.clearTimeout(this.resizeTimer);
       this.resizeTimer = window.setTimeout(() => {
         this.sentenceMetrics.clear();
@@ -683,6 +702,7 @@ class FeedCanvas {
         if (post) post.read = read;
         this.renderPostReadState(postId, read);
       });
+      this.tagsCloud?.clearCache();
       this.updatePageMeta();
       const noun = postIds.length === 1 ? 'post' : 'posts';
       this.showStatus(`${postIds.length} ${noun} marked ${read ? 'read' : 'unread'}.`);
@@ -864,6 +884,7 @@ class FeedCanvas {
     }
     // Panning and zooming both change which cards are on screen.
     this.scheduleCull();
+    this.tagsCloud?.updatePosition();
   }
 
   /**
@@ -933,6 +954,7 @@ class FeedCanvas {
     });
 
     // Highlights hang off layouts that are about to be replaced.
+    this.tagsCloud?.hide();
     this.setSentenceHighlight(this.selectedLayout, false);
     this.setSentenceHighlight(this.hoverLayout, false);
     this.selectedLayout = null;
@@ -1258,12 +1280,17 @@ class FeedCanvas {
     this.cards.addEventListener('mouseover', (event) => {
       const card = event.target.closest?.('.canvas-topic-card');
       if (!card || card.contains(event.relatedTarget)) return;
-      this.setHoverLayout(this.layoutForCard(card));
+      this.cardHovered = true;
+      const layout = this.layoutForCard(card);
+      this.setHoverLayout(layout);
+      if (layout) this.tagsCloud?.showForLayout(layout, topicColor(layout.node.path));
     });
     this.cards.addEventListener('mouseout', (event) => {
       const card = event.target.closest?.('.canvas-topic-card');
       if (!card || card.contains(event.relatedTarget)) return;
-      this.setHoverLayout(null);
+      this.cardHovered = false;
+      if (this.tagsCloud) this.tagsCloud.scheduleHide();
+      else this.setHoverLayout(null);
     });
   }
 

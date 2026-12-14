@@ -782,3 +782,104 @@
   }
 }
 
+.canvas-topic-tags-cloud {
+  position: absolute;
+  z-index: 25;
+  box-sizing: border-box;
+  width: calc(260px * var(--tag-cloud-card-zoom, 1));
+  max-width: min(420px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
+  padding: calc(10px * var(--tag-cloud-card-zoom, 1))
+    calc(12px * var(--tag-cloud-card-zoom, 1));
+  border: 1px solid #cdd2c9;
+  border-left: 4px solid var(--topic-color, #4e584b);
+  background: rgb(255 255 255 / 96%);
+  color: #20231f;
+  box-shadow: 0 8px 24px rgb(36 42 33 / 14%);
+  backdrop-filter: blur(6px);
+  &[hidden] {
+    display: none;
+  }
+}
+
+.canvas-topic-tags-cloud__header {
+  margin-bottom: calc(8px * var(--tag-cloud-card-zoom, 1));
+  padding-bottom: calc(6px * var(--tag-cloud-card-zoom, 1));
+  border-bottom: 1px solid #eceee8;
+}
+
+.canvas-topic-tags-cloud__kicker {
+  margin: 0 0 2px;
+  color: #777d73;
+  font-size: calc(9px * var(--tag-cloud-font-zoom, 1));
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.canvas-topic-tags-cloud__title {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: #20231f;
+  font:
+    700 12px/1.25 Arial,
+    sans-serif;
+  font-size: calc(12px * var(--tag-cloud-font-zoom, 1));
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.canvas-topic-tags-cloud__status {
+  margin: 0;
+  color: #777d73;
+  font:
+    11px/1.4 Arial,
+    sans-serif;
+  font-size: calc(11px * var(--tag-cloud-font-zoom, 1));
+  &.is-error {
+    color: #a22920;
+  }
+  &:empty {
+    display: none;
+  }
+}
+
+.canvas-topic-tags-cloud__list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: calc(4px * var(--tag-cloud-card-zoom, 1))
+    calc(8px * var(--tag-cloud-card-zoom, 1));
+}
+
+.canvas-topic-tags-cloud__tag {
+  display: inline-block;
+  padding: 1px 3px;
+  color: #30342e;
+  font-family: Arial, sans-serif;
+  font-size: calc(
+    (11px + var(--tag-weight, 0.5) * 8px) * var(--tag-cloud-font-zoom, 1)
+  );
+  line-height: 1.25;
+  text-decoration: none;
+  &[data-weight-tier="high"] {
+    color: #20231f;
+    font-weight: 700;
+  }
+  &[data-weight-tier="mid"] {
+    color: #30342e;
+    font-weight: 600;
+  }
+  &[data-weight-tier="low"] {
+    color: #5f695b;
+    font-weight: 500;
+  }
+  &:hover,
+  &:focus-visible {
+    background: #fff1a8;
+    color: #20231f;
+    text-decoration: underline;
+  }
+}

@@ -1,5 +1,6 @@
 import json
 import html
+import math
 import re
 import gzip
 import logging
@@ -30,6 +31,13 @@ from rsstag.tasks import (
 )
 import rsstag.providers.providers as data_providers
 from rsstag.read_state import ReadStateService
+from rsstag.stopwords import stopwords
+from rsstag.tag_rank import (
+    MAX_DF_RATIO,
+    USER_RANK_HIDDEN,
+    USER_RANK_PINNED,
+    shape_junk,
+)
 from rsstag.tags_builder import TagsBuilder
 from rsstag.utils import text_to_speech
 from rsstag.web.context_filter_handlers import get_context_filter_manager
@@ -2335,6 +2343,13 @@ def on_post_snippet_tags_post(app: "RSSTagApplication", user: dict, request: Req
 
 
 _WORD_RE = re.compile(r"\w+", re.UNICODE)
+_TOPIC_CLOUD_STOPWORDS: frozenset[str] = frozenset(
+    word.casefold()
+    for word in (stopwords.words("english") + stopwords.words("russian"))
+)
+_MIN_CORPUS_FOR_DF_CUTOFF: int = 20
+_DEFAULT_CLOUD_LIMIT: int = 24
+_MAX_CLOUD_LIMIT: int = 60
 
 
 def _normalize_topic_path(topic: Any) -> str:
@@ -2366,7 +2381,12 @@ def _topic_scope_numbers(groups: dict[str, Any], topic: str) -> set[int]:
 
 
 def _topic_scope_sentences(
-    app: "RSSTagApplication", owner: str, post_id: str, topic: str, only_unread: bool
+    app: "RSSTagApplication",
+    owner: str,
+    post_id: str,
+    topic: str,
+    only_unread: bool,
+    allowed_numbers: Optional[set[int]] = None,
 ) -> list[str]:
     """Texts of the sentences of one post that belong to a topic subtree.
 
@@ -2377,6 +2397,8 @@ def _topic_scope_sentences(
     if not grouped:
         return []
     numbers: set[int] = _topic_scope_numbers(grouped.get("groups", {}) or {}, topic)
+    if allowed_numbers is not None:
+        numbers = numbers & allowed_numbers
     if not numbers:
         return []
     return [
@@ -2438,8 +2460,12 @@ def _tag_matches_sentence(
 
 
 def _collect_topic_tag_counts(
-    app: "RSSTagApplication", owner: str, post_ids: list[str], topic: str,
+    app: "RSSTagApplication",
+    owner: str,
+    post_ids: list[str],
+    topic: str,
     only_unread: bool,
+    allowed_numbers: Optional[set[int]] = None,
 ) -> tuple[dict[str, dict[str, Any]], int]:
     """Count the sentences of a topic that mention each tag of their post.
 
@@ -2452,7 +2478,12 @@ def _collect_topic_tag_counts(
 
     for post_id in post_ids:
         sentences: list[str] = _topic_scope_sentences(
-            app, owner, post_id, topic, only_unread
+            app,
+            owner,
+            post_id,
+            topic,
+            only_unread,
+            allowed_numbers=allowed_numbers,
         )
         if sentences:
             scoped_sentences[post_id] = sentences
@@ -2496,6 +2527,123 @@ def _collect_topic_tag_counts(
     return counters, sentences_count
 
 
+def _compute_topic_tag_tfidf(count: int, df: int, total_posts: int) -> float:
+    """Compute log-scaled TF-IDF score for a tag within a topic run."""
+    tf: float = 1.0 + math.log(max(1, count))
+    corpus_size: int = max(total_posts, df, 1)
+    idf: float = math.log((corpus_size + 1.0) / (max(1, df) + 1.0)) + 1.0
+    return tf * idf
+
+
+def _is_topic_cloud_hard_noise(tag: str, tag_doc: Optional[dict[str, Any]]) -> bool:
+    """True for stopwords, shape junk, and user-hidden tags."""
+    if tag.casefold() in _TOPIC_CLOUD_STOPWORDS or shape_junk(tag):
+        return True
+    return (tag_doc or {}).get("user_rank") == USER_RANK_HIDDEN
+
+
+def _is_topic_cloud_soft_noise(
+    tag_doc: Optional[dict[str, Any]], df: int, total_posts: int
+) -> bool:
+    """True for corpus-flagged noise or overly frequent tags unless pinned."""
+    if (tag_doc or {}).get("user_rank") == USER_RANK_PINNED:
+        return False
+    rank: Any = (tag_doc or {}).get("rank")
+    if isinstance(rank, dict) and rank.get("noise") is True:
+        return True
+    if total_posts >= _MIN_CORPUS_FOR_DF_CUTOFF and (df / total_posts) > MAX_DF_RATIO:
+        return True
+    return False
+
+
+def _rank_topic_cloud_tags(
+    app: "RSSTagApplication",
+    owner: str,
+    counters: dict[str, dict[str, Any]],
+    limit: int,
+) -> list[dict[str, Any]]:
+    """Filter noise and rank topic tags by TF-IDF with normalized cloud weights."""
+    if not counters:
+        return []
+
+    tag_docs: dict[str, dict[str, Any]] = {}
+    try:
+        for doc in app.tags.get_by_tags(
+            owner,
+            list(counters.keys()),
+            projection={
+                "_id": False,
+                "tag": True,
+                "posts_count": True,
+                "rank": True,
+                "user_rank": True,
+            },
+        ):
+            tag_name: str = str(doc.get("tag", ""))
+            if tag_name:
+                tag_docs[tag_name] = doc
+    except Exception as exc:
+        logging.warning("Unable to load tag metadata for topic cloud: %s", exc)
+        tag_docs = {}
+
+    total_posts: int = 0
+    count_fn: Any = getattr(app.posts, "count", None)
+    if callable(count_fn):
+        try:
+            total_posts = int(count_fn(owner) or 0)
+        except Exception as exc:
+            logging.warning("Unable to count posts for topic cloud: %s", exc)
+            total_posts = 0
+
+    preferred: list[dict[str, Any]] = []
+    fallback: list[dict[str, Any]] = []
+    for tag, counter in counters.items():
+        tag_doc: Optional[dict[str, Any]] = tag_docs.get(tag)
+        if _is_topic_cloud_hard_noise(tag, tag_doc):
+            continue
+        doc_posts_count: int = int((tag_doc or {}).get("posts_count") or 0)
+        df: int = doc_posts_count if doc_posts_count > 0 else len(counter["posts"])
+        tfidf: float = _compute_topic_tag_tfidf(counter["count"], df, total_posts)
+        entry: dict[str, Any] = {
+            "tag": tag,
+            "count": counter["count"],
+            "posts_count": len(counter["posts"]),
+            "tfidf": tfidf,
+        }
+        if _is_topic_cloud_soft_noise(tag_doc, df, total_posts):
+            fallback.append(entry)
+        else:
+            preferred.append(entry)
+
+    chosen: list[dict[str, Any]] = preferred if preferred else fallback
+    chosen.sort(key=lambda item: (-item["tfidf"], -item["count"], item["tag"]))
+    chosen = chosen[:limit]
+    if not chosen:
+        return []
+
+    scores: list[float] = [item["tfidf"] for item in chosen]
+    min_score: float = min(scores)
+    max_score: float = max(scores)
+    span: float = max_score - min_score
+
+    result: list[dict[str, Any]] = []
+    for item in chosen:
+        weight: float = (item["tfidf"] - min_score) / span if span > 0 else 0.5
+        result.append(
+            {
+                "tag": item["tag"],
+                "url": app.routes.get_url_by_endpoint(
+                    endpoint="on_get_tag_page", params={"tag": item["tag"]}
+                ),
+                "count": item["count"],
+                "posts_count": item["posts_count"],
+                "tfidf": round(item["tfidf"], 4),
+                "weight": round(weight, 4),
+            }
+        )
+    return result
+
+
 def on_topic_tags_post(
     app: "RSSTagApplication", user: dict, request: Request
 ) -> Response:
@@ -2529,10 +2677,27 @@ def on_topic_tags_post(
             status=400,
         )
 
+    mode: str = str(body.get("mode") or "").strip().lower()
+    raw_numbers: Any = body.get("sentence_numbers")
+    allowed_numbers: Optional[set[int]] = None
+    if isinstance(raw_numbers, list):
+        parsed_numbers: set[int] = {
+            number
+            for number in raw_numbers
+            if isinstance(number, int) and not isinstance(number, bool)
+        }
+        if parsed_numbers:
+            allowed_numbers = parsed_numbers
+
     only_unread: bool = bool(user["settings"]["only_unread"])
     try:
         counters, sentences_count = _collect_topic_tag_counts(
-            app, user["sid"], post_ids, topic, only_unread
+            app,
+            user["sid"],
+            post_ids,
+            topic,
+            only_unread,
+            allowed_numbers=allowed_numbers,
         )
     except Exception as exc:
         logging.exception("Unable to collect tags for topic %s: %s", topic, exc)
@@ -2542,18 +2707,27 @@ def on_topic_tags_post(
             status=500,
         )
 
-    tags: list[dict[str, Any]] = [
-        {
-            "tag": tag,
-            "url": app.routes.get_url_by_endpoint(
-                endpoint="on_get_tag_page", params={"tag": tag}
-            ),
-            "count": counter["count"],
-            "posts_count": len(counter["posts"]),
-        }
-        for tag, counter in counters.items()
-    ]
-    tags.sort(key=lambda item: (-item["count"], item["tag"]))
+    if mode == "cloud":
+        raw_limit: Any = body.get("limit", _DEFAULT_CLOUD_LIMIT)
+        try:
+            parsed_limit: int = int(raw_limit)
+        except (TypeError, ValueError):
+            parsed_limit = _DEFAULT_CLOUD_LIMIT
+        limit: int = max(1, min(_MAX_CLOUD_LIMIT, parsed_limit))
+        tags = _rank_topic_cloud_tags(app, user["sid"], counters, limit)
+    else:
+        tags = [
+            {
+                "tag": tag,
+                "url": app.routes.get_url_by_endpoint(
+                    endpoint="on_get_tag_page", params={"tag": tag}
+                ),
+                "count": counter["count"],
+                "posts_count": len(counter["posts"]),
+            }
+            for tag, counter in counters.items()
+        ]
+        tags.sort(key=lambda item: (-item["count"], item["tag"]))
 
     return Response(
         json.dumps(

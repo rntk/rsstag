@@ -521,5 +521,236 @@ class TestWebTopicTags(MongoWebTestCase):
         self.assertIn(response.status_code, [301, 302])
 
 
+class _CloudStubPosts(StubPosts):
+    def __init__(self, posts: dict[str, list[str]], total_count: int) -> None:
+        super().__init__(posts)
+        self._total_count: int = total_count
+
+    def count(self, owner: str) -> int:
+        return self._total_count
+
+
+class _CloudStubTags:
+    def __init__(self, docs: dict[str, dict[str, Any]]) -> None:
+        self._docs: dict[str, dict[str, Any]] = docs
+
+    def get_by_tags(self, owner: str, tags: list[str], projection: Any = None) -> Any:
+        return [
+            {"tag": tag, **self._docs[tag]} for tag in tags if tag in self._docs
+        ]
+
+
+class _CloudStubApp:
+    def __init__(
+        self,
+        groupings: dict[str, dict[str, Any]],
+        posts: dict[str, list[str]],
+        tag_docs: dict[str, dict[str, Any]],
+        total_posts: int,
+    ) -> None:
+        self.post_grouping: StubPostGrouping = StubPostGrouping(groupings)
+        self.posts: _CloudStubPosts = _CloudStubPosts(posts, total_posts)
+        self.tags: _CloudStubTags = _CloudStubTags(tag_docs)
+        self.routes: RSSTagRoutes = RSSTagRoutes("localhost")
+
+
+class TestTopicTagsCloudMode(unittest.TestCase):
+    """TF-IDF ranking, noise filtering, and sentence scoping for mode='cloud'."""
+
+    @staticmethod
+    def _request(body: dict[str, Any]) -> Request:
+        return Request(
+            EnvironBuilder(
+                method="POST", data=json.dumps(body), content_type="application/json"
+            ).get_environ()
+        )
+
+    def _call(self, app: Any, **body: Any) -> tuple[int, dict[str, Any]]:
+        user: dict[str, Any] = {"sid": "cloud-sid", "settings": {"only_unread": False}}
+        response = on_topic_tags_post(app, user, self._request(body))
+        return response.status_code, json.loads(response.get_data(as_text=True))
+
+    def test_filters_stopwords_junk_hidden_noise_and_high_df_tags(self) -> None:
+        app = _CloudStubApp(
+            groupings={
+                "p1": {
+                    "sentences": [
+                        {
+                            "number": 1,
+                            "text": "The https 1234 ab12cd hiddenword noisyword commonword rareterm topicterm.",
+                            "read": False,
+                        }
+                    ],
+                    "groups": {"Tech > AI": [1]},
+                }
+            },
+            posts={
+                "p1": [
+                    "the",
+                    "https",
+                    "1234",
+                    "ab12cd",
+                    "hiddenword",
+                    "noisyword",
+                    "commonword",
+                    "rareterm",
+                    "topicterm",
+                ]
+            },
+            tag_docs={
+                "the": {"words": ["the"], "posts_count": 50},
+                "https": {"words": ["https"], "posts_count": 30},
+                "1234": {"words": ["1234"], "posts_count": 5},
+                "ab12cd": {"words": ["ab12cd"], "posts_count": 2},
+                "hiddenword": {
+                    "words": ["hiddenword"],
+                    "posts_count": 2,
+                    "user_rank": "hidden",
+                },
+                "noisyword": {
+                    "words": ["noisyword"],
+                    "posts_count": 3,
+                    "rank": {"noise": True},
+                },
+                "commonword": {"words": ["commonword"], "posts_count": 40},
+                "rareterm": {"words": ["rareterm"], "posts_count": 2},
+                "topicterm": {"words": ["topicterm"], "posts_count": 5},
+            },
+            total_posts=100,
+        )
+
+        status, payload = self._call(
+            app, topic="Tech > AI", post_ids=["p1"], mode="cloud"
+        )
+        self.assertEqual(status, 200)
+        names = [item["tag"] for item in payload["data"]["tags"]]
+        self.assertEqual(names, ["rareterm", "topicterm"])
+        self.assertGreater(
+            payload["data"]["tags"][0]["tfidf"], payload["data"]["tags"][1]["tfidf"]
+        )
+        self.assertEqual(payload["data"]["tags"][0]["weight"], 1.0)
+        self.assertEqual(payload["data"]["tags"][1]["weight"], 0.0)
+
+    def test_tfidf_prefers_rare_and_topic_frequent_tags(self) -> None:
+        app = _CloudStubApp(
+            groupings={
+                "p1": {
+                    "sentences": [
+                        {"number": 1, "text": "quantum qubit general", "read": False},
+                        {"number": 2, "text": "quantum qubit general", "read": False},
+                        {"number": 3, "text": "quantum general", "read": False},
+                    ],
+                    "groups": {"Science > Physics": [1, 2, 3]},
+                }
+            },
+            posts={"p1": ["quantum", "qubit", "general"]},
+            tag_docs={
+                "quantum": {"words": ["quantum"], "posts_count": 2},
+                "qubit": {"words": ["qubit"], "posts_count": 10},
+                "general": {"words": ["general"], "posts_count": 20},
+            },
+            total_posts=100,
+        )
+
+        _, payload = self._call(
+            app, topic="Science > Physics", post_ids=["p1"], mode="cloud"
+        )
+        tags = payload["data"]["tags"]
+        self.assertEqual([item["tag"] for item in tags], ["quantum", "qubit", "general"])
+        for item in tags:
+            self.assertGreaterEqual(item["weight"], 0.0)
+            self.assertLessEqual(item["weight"], 1.0)
+
+    def test_sentence_numbers_scopes_to_hovered_run_and_limit_caps_results(self) -> None:
+        app = _CloudStubApp(
+            groupings={
+                "p1": {
+                    "sentences": [
+                        {"number": 1, "text": "alpha beta gamma", "read": False},
+                        {"number": 2, "text": "delta", "read": False},
+                    ],
+                    "groups": {"Tech > Systems": [1, 2]},
+                }
+            },
+            posts={"p1": ["alpha", "beta", "gamma", "delta"]},
+            tag_docs={
+                "alpha": {"words": ["alpha"], "posts_count": 1},
+                "beta": {"words": ["beta"], "posts_count": 2},
+                "gamma": {"words": ["gamma"], "posts_count": 3},
+                "delta": {"words": ["delta"], "posts_count": 1},
+            },
+            total_posts=50,
+        )
+
+        _, payload = self._call(
+            app,
+            topic="Tech > Systems",
+            post_ids=["p1"],
+            sentence_numbers=[1],
+            mode="cloud",
+            limit=2,
+        )
+        self.assertEqual(payload["data"]["sentences_count"], 1)
+        names = [item["tag"] for item in payload["data"]["tags"]]
+        self.assertNotIn("delta", names)
+        self.assertEqual(len(names), 2)
+        self.assertEqual(names, ["alpha", "beta"])
+
+    def test_pinned_tag_bypasses_soft_noise_and_fallback_when_all_soft_noise(self) -> None:
+        app = _CloudStubApp(
+            groupings={
+                "p1": {
+                    "sentences": [
+                        {"number": 1, "text": "pinnedtag noisyone", "read": False},
+                    ],
+                    "groups": {"Topic": [1]},
+                }
+            },
+            posts={"p1": ["pinnedtag", "noisyone"]},
+            tag_docs={
+                "pinnedtag": {
+                    "words": ["pinnedtag"],
+                    "posts_count": 80,
+                    "rank": {"noise": True},
+                    "user_rank": "pinned",
+                },
+                "noisyone": {
+                    "words": ["noisyone"],
+                    "posts_count": 80,
+                    "rank": {"noise": True},
+                },
+            },
+            total_posts=100,
+        )
+
+        _, payload = self._call(app, topic="Topic", post_ids=["p1"], mode="cloud")
+        self.assertEqual([item["tag"] for item in payload["data"]["tags"]], ["pinnedtag"])
+
+        # When only soft-noise tags remain (not pinned, not hard noise), fallback keeps them.
+        app_fallback = _CloudStubApp(
+            groupings={
+                "p1": {
+                    "sentences": [{"number": 1, "text": "noisyone", "read": False}],
+                    "groups": {"Topic": [1]},
+                }
+            },
+            posts={"p1": ["noisyone"]},
+            tag_docs={
+                "noisyone": {
+                    "words": ["noisyone"],
+                    "posts_count": 80,
+                    "rank": {"noise": True},
+                }
+            },
+            total_posts=100,
+        )
+        _, fallback_payload = self._call(
+            app_fallback, topic="Topic", post_ids=["p1"], mode="cloud"
+        )
+        self.assertEqual(
+            [item["tag"] for item in fallback_payload["data"]["tags"]], ["noisyone"]
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
