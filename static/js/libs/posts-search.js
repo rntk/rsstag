@@ -71,3 +71,18 @@ export function feedGroups(feeds, selected) {
   });
   return [...groups.entries()];
 }
+
+export const HISTOGRAM_BINS = 10;
+
+/* Ranked-post counts per score bucket: bucket i covers [i*w, (i+1)*w), the last one includes 100. */
+export function scoreHistogram(items, scores, bins = HISTOGRAM_BINS) {
+  const counts = new Array(bins).fill(0);
+  const width = 100 / bins;
+  items.forEach((item) => {
+    const score = scores.get(String(item.pos));
+    if (typeof score !== 'number' || Number.isNaN(score)) return;
+    const clamped = Math.min(100, Math.max(0, score));
+    counts[Math.min(bins - 1, Math.floor(clamped / width))] += 1;
+  });
+  return counts;
+}

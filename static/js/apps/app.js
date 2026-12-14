@@ -4,6 +4,7 @@ import { renderToRoot } from '../libs/render-helper.js';
 import PostsStorage from '../storages/posts-storage.js';
 import PostsSearchStorage from '../storages/posts-search-storage.js';
 import PostsSearchPanel from '../components/posts-search-panel.js';
+import PostsSearchCanvasView from '../components/posts-search-canvas.js';
 import { PostTabs } from '../components/post-tabs.js';
 import EventsSystem from '../libs/event_system.js';
 import SettingsMenu from '../components/settings-menu.js';
@@ -437,6 +438,9 @@ export function resolvePageType(path) {
   if (path === '/posts-search') {
     return 'posts-search';
   }
+  if (path === '/posts-search/canvas') {
+    return 'posts-search-canvas';
+  }
   if (
     /^\/feed*/.test(path) ||
     /^\/category*/.test(path) ||
@@ -731,6 +735,8 @@ export function initApp() {
         feeds={window.posts_search_feeds || []}
       />
     );
+  } else if (pageType === 'posts-search-canvas') {
+    initPostsSearchCanvas();
   } else if (pageType === 'tag-info') {
     let tag = window.initial_tag;
     initTagAnthologyAction();
@@ -783,6 +789,23 @@ export function initApp() {
     posts_storage.start();
     initPathRecommendationsPage();
   }
+}
+
+function initPostsSearchCanvas() {
+  setupCanvasGlobalTools();
+  const canvas = new FeedCanvas([]);
+  canvas.init();
+  const view = new PostsSearchCanvasView(canvas);
+  view.init();
+  renderToRoot(
+    'posts_search_panel',
+    <PostsSearchPanel
+      storage={view}
+      defaultRead={window.posts_search_default_read}
+      categories={window.posts_search_categories || []}
+      feeds={window.posts_search_feeds || []}
+    />
+  );
 }
 
 window.onload = initApp;

@@ -7,6 +7,7 @@ import {
   missingPids,
   normalizeQuery,
   pageWindow,
+  scoreHistogram,
   visibleItems,
 } from '../libs/posts-search.js';
 import PostsSearchStorage from '../storages/posts-search-storage.js';
@@ -114,4 +115,16 @@ test('feedGroups groups unselected feeds by category', () => {
       ['', ['d']],
     ]
   );
+});
+
+test('scoreHistogram buckets ranked posts and skips unranked ones', () => {
+  const list = [{ pos: 'a' }, { pos: 'b' }, { pos: 'c' }, { pos: 'd' }, { pos: 'e' }];
+  const scores = new Map([
+    ['a', 0],
+    ['b', 9.9],
+    ['c', 70],
+    ['d', 100],
+  ]);
+  assert.deepEqual(scoreHistogram(list, scores), [2, 0, 0, 0, 0, 0, 0, 1, 0, 1]);
+  assert.deepEqual(scoreHistogram(list, scores, 2), [2, 2]);
 });

@@ -52,6 +52,7 @@ import rsstag.web.browse as browse_handlers
 import rsstag.web.quality as quality_handlers
 import rsstag.web.grouping_cache as grouping_cache_handlers
 import rsstag.web.posts_search as posts_search_handlers
+import rsstag.web.posts_search_canvas as posts_search_canvas_handlers
 from rsstag.posts_search.ranker import prepare_ranks_cache
 
 from rsstag.llm.router import LLMRouter
@@ -95,6 +96,7 @@ HANDLER_MODULES = (
     quality_handlers,
     grouping_cache_handlers,
     posts_search_handlers,
+    posts_search_canvas_handlers,
 )
 
 

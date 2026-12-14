@@ -323,6 +323,21 @@ class RSSTagRoutes:
             },
             {"url": "/posts-search", "endpoint": "on_posts_search_get", "methods": ["GET"]},
             {
+                "url": "/posts-search/canvas",
+                "endpoint": "on_posts_search_canvas_get",
+                "methods": ["GET"],
+            },
+            {
+                "url": "/api/posts-search/canvas",
+                "endpoint": "on_posts_search_canvas_posts_post",
+                "methods": ["POST"],
+            },
+            {
+                "url": "/api/posts-search/topics",
+                "endpoint": "on_posts_search_topics_post",
+                "methods": ["POST"],
+            },
+            {
                 "url": "/api/posts-search/filter",
                 "endpoint": "on_posts_search_filter_post",
                 "methods": ["POST"],

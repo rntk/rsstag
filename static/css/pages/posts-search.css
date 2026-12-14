@@ -121,9 +121,43 @@
   }
 }
 
+.posts-search__range {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 220px;
+  min-width: 120px;
+  align-self: flex-end;
+}
+
 .posts-search__slider {
-  flex: 0 1 180px;
-  min-width: 100px;
+  width: 100%;
+  margin: 0;
+}
+
+/* Relevance distribution above the slider; the side padding approximates the
+   thumb radius so bins line up with slider values. */
+.posts-search__histogram {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 28px;
+  padding: 0 8px;
+}
+
+.posts-search__histogram-bin {
+  flex: 1 1 0;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+}
+
+.posts-search__histogram-bar {
+  width: 100%;
+  background: var(--rsst-border);
+}
+
+.posts-search__histogram-bin.is-active .posts-search__histogram-bar {
+  background: var(--rsst-ink-secondary);
 }
 
 .posts-search__threshold {
@@ -195,5 +229,130 @@
 
 .post_relevance {
   font-weight: bold;
+  color: var(--rsst-ink-secondary);
+}
+
+/* Posts search canvas (/posts-search/canvas): the search panel sits in the
+   canvas header, whose measured height pushes the fixed canvas down. */
+.posts-search-canvas__header.canvas-page__header {
+  height: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--rsst-space-1);
+  padding: var(--rsst-space-2) var(--rsst-space-4);
+}
+
+.posts-search-canvas__bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--rsst-space-3);
+  font-size: 0.8125rem;
+  color: var(--rsst-ink-secondary);
+
+  button {
+    padding: 2px var(--rsst-space-2);
+    border: 1px solid var(--rsst-border-strong);
+    background: var(--rsst-surface-canvas);
+    color: var(--rsst-ink);
+    cursor: pointer;
+    &:disabled {
+      cursor: default;
+      opacity: 0.5;
+    }
+  }
+}
+
+/* Compact panel: tags and sources share a line, the query line spans the
+   header, and the filter rows fold away leaving only status and the bar. */
+.posts-search-canvas__panel .posts-search {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: var(--rsst-space-1) var(--rsst-space-3);
+  padding: var(--rsst-space-1) var(--rsst-space-2);
+  font-size: 0.8125rem;
+
+  .posts-search__row {
+    flex: 1 1 360px;
+    gap: var(--rsst-space-1);
+  }
+
+  .posts-search__row--query,
+  .posts-search__status {
+    flex-basis: 100%;
+  }
+
+  .posts-search__label {
+    min-width: 44px;
+  }
+
+  .posts-search__tags,
+  .posts-search__read,
+  .posts-search__query,
+  .posts-search__submit {
+    min-height: 24px;
+  }
+
+  .posts-search__tags {
+    min-height: 24px;
+    min-width: 160px;
+  }
+
+  .posts-search__tag-input {
+    min-width: 100px;
+  }
+
+  .posts-search__query {
+    min-width: 160px;
+  }
+
+  .posts-search__histogram {
+    height: 16px;
+  }
+
+  .posts-search__status {
+    padding-left: 0;
+    font-size: 0.75rem;
+  }
+}
+
+.posts-search-canvas__header.is-folded .posts-search__row {
+  display: none;
+}
+
+.posts-search-canvas__header.is-folded .posts-search {
+  border-style: none;
+  padding-block: 0;
+}
+
+.posts-search-canvas__topics.is-error {
+  color: var(--negative);
+}
+
+.posts-search-canvas__generate {
+  font-weight: bold;
+}
+
+.posts-search-canvas__pager {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--rsst-space-1);
+  margin-left: auto;
+}
+
+.posts-search-canvas__list-link {
+  color: var(--rsst-ink-secondary);
+}
+
+.posts-search-canvas__post-status.is-pending {
+  font-style: italic;
+}
+
+.posts-search-canvas__post-status.is-failed {
+  color: var(--negative);
+}
+
+.posts-search__view-link {
+  font-size: 0.8125rem;
   color: var(--rsst-ink-secondary);
 }

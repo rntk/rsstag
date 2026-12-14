@@ -141,6 +141,7 @@ test('resolvePageType handles expected routes and fallback', () => {
     ['/category/news', 'posts-list'],
     ['/posts/demo', 'posts-list'],
     ['/posts-search', 'posts-search'],
+    ['/posts-search/canvas', 'posts-search-canvas'],
     ['/tag-info/demo', 'tag-info'],
     ['/tag-net', 'tag-net'],
     ['/topics-mindmap', 'topics-mindmap'],

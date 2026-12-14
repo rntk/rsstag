@@ -9,6 +9,7 @@ import {
   feedGroups,
   missingPids,
   normalizeQuery,
+  scoreHistogram,
   visibleItems,
 } from '../libs/posts-search.js';
 
@@ -47,6 +48,7 @@ export default class PostsSearchPanel extends React.Component {
       toRank: 0,
       failed: 0,
       shown: 0,
+      histogram: [],
       error: '',
       searched: false,
     };
@@ -235,11 +237,40 @@ export default class PostsSearchPanel extends React.Component {
     const { scores } = this.scoresFor(this.activeQuery);
     const shown = visibleItems(this.items, scores, this.state.threshold, !!this.activeQuery);
     this.props.storage.showPosts(shown, resetPage, filterWords);
-    this.setState({ shown: shown.length });
+    const histogram = this.activeQuery ? scoreHistogram(this.items, scores) : [];
+    this.setState({ shown: shown.length, histogram });
   }
 
   onThreshold(value) {
     this.setState({ threshold: Number(value) }, () => this.renderPosts(false));
+  }
+
+  /* Posts per relevance bucket, aligned with the slider track; buckets at/above the threshold are highlighted. */
+  renderHistogram() {
+    const { histogram, threshold } = this.state;
+    const max = Math.max(0, ...histogram);
+    const width = 100 / (histogram.length || 1);
+    return (
+      <div className="posts-search__histogram" aria-hidden={!max}>
+        {histogram.map((count, i) => {
+          const from = Math.round(i * width);
+          const to = i === histogram.length - 1 ? 100 : Math.round((i + 1) * width) - 1;
+          const active = from + width > threshold;
+          return (
+            <div
+              key={from}
+              className={'posts-search__histogram-bin' + (active ? ' is-active' : '')}
+              title={`${from}–${to}%: ${count} post${count === 1 ? '' : 's'}`}
+            >
+              <div
+                className="posts-search__histogram-bar"
+                style={{ height: max && count ? `${Math.max(8, (count / max) * 100)}%` : 0 }}
+              />
+            </div>
+          );
+        })}
+      </div>
+    );
   }
 
   renderChip(key, title, label, onRemove) {
@@ -401,7 +432,7 @@ export default class PostsSearchPanel extends React.Component {
           </select>
         </div>
         {this.renderSources()}
-        <div className="posts-search__row">
+        <div className="posts-search__row posts-search__row--query">
           <label className="posts-search__label">Query</label>
           <input
             className="posts-search__query"
@@ -410,16 +441,19 @@ export default class PostsSearchPanel extends React.Component {
             placeholder="What do you want to read about?"
             onChange={(ev) => this.setState({ query: ev.target.value })}
           />
-          <input
-            type="range"
-            title="Minimum relevance"
-            className="posts-search__slider"
-            min="0"
-            max="100"
-            step="1"
-            value={st.threshold}
-            onChange={(ev) => this.onThreshold(ev.target.value)}
-          />
+          <div className="posts-search__range">
+            {this.renderHistogram()}
+            <input
+              type="range"
+              title="Minimum relevance"
+              className="posts-search__slider"
+              min="0"
+              max="100"
+              step="1"
+              value={st.threshold}
+              onChange={(ev) => this.onThreshold(ev.target.value)}
+            />
+          </div>
           <span className="posts-search__threshold">≥ {st.threshold}%</span>
           <button type="submit" className="posts-search__submit" disabled={st.loading}>
             {st.loading ? 'Searching…' : 'Search'}

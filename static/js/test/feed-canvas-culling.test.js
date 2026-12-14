@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 // visibleLayoutIndices is pure, so it imports without any DOM stubbing.
-const { visibleLayoutIndices } = await import('../components/feed-canvas.js');
+const { visibleLayoutIndices, focusView } = await import('../components/feed-canvas.js');
 
 /** @param {Array<{top: number, height: number}>} layouts @returns {number[]} */
 function bruteForce(layouts, top, bottom) {
@@ -82,7 +82,7 @@ test('duplicate tops do not confuse the lower bound', () => {
 
 test('randomised layouts always match a brute-force scan', () => {
   let seed = 42;
-  const random = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  const random = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
 
   for (let trial = 0; trial < 500; trial += 1) {
     const layouts = Array.from({ length: Math.floor(random() * 60) }, () => ({
@@ -112,4 +112,37 @@ test('a viewport-sized band renders a small fraction of a large rail', () => {
 
   assert.ok(zoomedOut.length < 500, `zoomed out kept ${zoomedOut.length} cards`);
   assert.ok(normal.length < 100, `normal zoom kept ${normal.length} cards`);
+});
+
+test('focusView centres the text column, not the topic bounds', () => {
+  const view = focusView(
+    { top: 500, height: 40 },
+    { left: 0, width: 680 },
+    { width: 1400, height: 800 },
+    1
+  );
+  assert.equal(view.scale, 1.6);
+  assert.equal(view.x, 1400 / 2 - 340 * 1.6);
+  assert.equal(view.y, (800 - 40 * 1.6) / 2 - 500 * 1.6);
+});
+
+test('focusView shrinks the scale so the column fits a narrow viewport', () => {
+  const view = focusView(
+    { top: 0, height: 40 },
+    { left: 0, width: 680 },
+    { width: 500, height: 800 },
+    1
+  );
+  assert.equal(view.scale, (500 - 96) / 680);
+  assert.equal(view.x, 250 - 340 * view.scale);
+});
+
+test('focusView pins a topic taller than the viewport by its top edge', () => {
+  const view = focusView(
+    { top: 1000, height: 2000 },
+    { left: 0, width: 680 },
+    { width: 1400, height: 800 },
+    1
+  );
+  assert.equal(view.y, 48 - 1000 * view.scale);
 });

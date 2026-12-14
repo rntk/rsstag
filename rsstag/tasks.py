@@ -1411,6 +1411,41 @@ class RssTagTasks:
 
         return result
 
+    def _is_stopped_task(self, task: dict) -> bool:
+        return bool(
+            task.get("failed")
+            or task.get("status") in (TASK_STATUS_DEAD, TASK_STATUS_PAUSED)
+            or task.get("processing") == TASK_FREEZED
+        )
+
+    def get_pending_grouping_post_ids(self, owner: str, post_ids: List[str]) -> Set[str]:
+        """Ids among ``post_ids`` not grouped yet but covered by a live grouping task."""
+        if not post_ids:
+            return set()
+        pending: Set[str] = set()
+        tasks: Iterator[dict] = self._db.tasks.find(
+            {
+                "user": owner,
+                "type": {"$in": [TASK_POST_GROUPING, TASK_POST_GROUPING_BATCH]},
+            }
+        )
+        for task in tasks:
+            if self._is_stopped_task(task):
+                continue
+            query: Dict[str, Any] = self._build_post_scope_predicate(owner, task)
+            posts: Iterator[dict] = self._db.posts.find(
+                {
+                    "$and": [
+                        query,
+                        {"pid": {"$in": list(post_ids)}},
+                        {"grouping": {"$exists": False}},
+                    ]
+                },
+                projection={"_id": False, "pid": True},
+            )
+            pending.update(str(post["pid"]) for post in posts)
+        return pending
+
     def get_post_grouping_status(self, owner: str, post_id: str) -> str:
         """Find a grouping task covering this post, including broader scopes."""
         stopped: bool = False

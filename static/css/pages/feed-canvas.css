@@ -719,6 +719,10 @@
   }
 }
 
+.feed-canvas__controls button[data-canvas-action="unzoom"]:disabled {
+  cursor: default;
+}
+
 .feed-canvas__levels,
 .feed-canvas__read-controls {
   display: flex;

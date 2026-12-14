@@ -13,12 +13,50 @@ const MIN_SCALE = 0.15;
 const MAX_SCALE = 1.8;
 const ZOOM_FACTOR = 1.1;
 const TOPIC_ZOOM_SCALE = 1.6;
+/** Screen px kept clear around a topic when zooming onto it. */
+const FOCUS_PADDING = 48;
+const FOCUS_ANIMATION_MS = 520;
+/** Screen px the pointer must travel before a press counts as a drag. */
+const DRAG_THRESHOLD = 4;
 const ARROW_PAN_STEP = 80;
 const PAGE_STEP_RATIO = 0.8;
 const TOPIC_CARD_CHROME_HEIGHT = 30;
 const COMPACT_TOPIC_CARD_HEIGHT = 70;
 /** Screen px rendered beyond each viewport edge, so panning has slack. */
 const CARD_OVERSCAN = 300;
+
+/**
+ * View that brings a topic's text into frame.
+ *
+ * Horizontally the whole text column is centred, not the topic's own bounds: a
+ * short run spans only part of a line, so centring on it pushed the column off
+ * screen. The scale shrinks to keep the column's full width visible. Vertically
+ * a topic that fits is centred and a taller one is pinned by its top edge, so
+ * reading starts at the first line instead of the middle.
+ *
+ * @param {{top: number, height: number}} layout topic bounds, content coordinates
+ * @param {{left: number, width: number}} column text column, content coordinates
+ * @param {{width: number, height: number}} viewport
+ * @param {number} baseScale scale to prefer when it fits
+ * @returns {{scale: number, x: number, y: number}}
+ */
+export function focusView(layout, column, viewport, baseScale) {
+  const fitScale = (viewport.width - 2 * FOCUS_PADDING) / Math.max(1, column.width);
+  const preferred = Math.min(MAX_SCALE, Math.max(baseScale, TOPIC_ZOOM_SCALE));
+  const scale = Math.max(MIN_SCALE, Math.min(preferred, fitScale));
+  const x = viewport.width / 2 - (column.left + column.width / 2) * scale;
+  const height = layout.height * scale;
+  const centeredY = (viewport.height - height) / 2;
+  const y =
+    (height <= viewport.height - 2 * FOCUS_PADDING ? centeredY : FOCUS_PADDING) -
+    layout.top * scale;
+  return { scale, x, y };
+}
+
+/** @param {number} t @returns {number} */
+function easeInOutCubic(t) {
+  return t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
+}
 
 /**
  * Indices of the layouts overlapping the vertical band `[top, bottom]`, in
@@ -233,9 +271,10 @@ function buildTopicNodes(posts) {
 }
 
 class FeedCanvas {
-  constructor() {
+  /** @param {Array<Record<string, unknown>>} [posts] defaults to the server-rendered `window.canvasPosts` */
+  constructor(posts = window.canvasPosts) {
     /** @type {Array<Record<string, unknown>>} */
-    this.posts = Array.isArray(window.canvasPosts) ? window.canvasPosts : [];
+    this.posts = Array.isArray(posts) ? posts : [];
     this.root = document.getElementById('feed_canvas');
     this.viewport = document.getElementById('feed_canvas_viewport');
     this.document = document.getElementById('feed_canvas_document');
@@ -279,6 +318,10 @@ class FeedCanvas {
     /** @type {number|null} */
     this.appliedScale = null;
     this.zoomFrame = 0;
+    /** requestAnimationFrame id of the running view animation, or 0. */
+    this.animationFrame = 0;
+    /** True once the pointer moved since the last press, so a drag is not a click. */
+    this.dragMoved = false;
     /** @type {{factor: number, clientX: number, clientY: number}|null} */
     this.pendingZoom = null;
     /**
@@ -326,6 +369,32 @@ class FeedCanvas {
     } else {
       this.layoutTopics();
     }
+  }
+
+  /**
+   * Swap in posts whose articles the caller has just rendered into `#canvas_posts`.
+   *
+   * @param {Array<Record<string, unknown>>} posts
+   * @param {boolean} [resetView] false keeps zoom, pan and the topic depth
+   * @returns {void}
+   */
+  setPosts(posts, resetView = true) {
+    this.posts = Array.isArray(posts) ? posts : [];
+    this.postsById = new Map(this.posts.map((post) => [String(post.post_id || ''), post]));
+    this.nodes = buildTopicNodes(this.posts);
+    const previousMax = this.maxLevel;
+    this.maxLevel = Math.max(0, ...this.nodes.map((node) => node.depth));
+    if (resetView || this.selectedLevel === previousMax || this.selectedLevel > this.maxLevel) {
+      this.selectedLevel = this.maxLevel;
+    }
+    this.levels?.replaceChildren();
+    this.renderLevelButtons();
+    this.sentenceMetrics.clear();
+    this.buildSentenceIndex();
+    this.bindOriginalLinks();
+    this.updatePageMeta();
+    if (resetView) this.reset();
+    this.layoutTopics();
   }
 
   /** @returns {void} */
@@ -396,17 +465,41 @@ class FeedCanvas {
   bindEvents() {
     this.root?.addEventListener('pointerdown', (event) => {
       if (event.button !== 0 || event.target.closest('a, button, .canvas-topic-card')) return;
-      this.drag = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
-      this.root?.setPointerCapture(event.pointerId);
-      this.root?.classList.add('is-dragging');
+      this.drag = {
+        pointerId: event.pointerId,
+        x: event.clientX,
+        y: event.clientY,
+        startX: event.clientX,
+        startY: event.clientY,
+      };
+      this.dragMoved = false;
     });
     this.root?.addEventListener('pointermove', (event) => {
       if (!this.drag || event.pointerId !== this.drag.pointerId) return;
+      if (!this.dragMoved) {
+        const distance = Math.hypot(
+          event.clientX - this.drag.startX,
+          event.clientY - this.drag.startY
+        );
+        if (distance < DRAG_THRESHOLD) return;
+        // Capture only once it is a drag: capturing on press would retarget the
+        // click of a plain press away from the sentence that was clicked.
+        this.dragMoved = true;
+        this.root?.setPointerCapture(event.pointerId);
+        this.root?.classList.add('is-dragging');
+      }
+      this.cancelAnimation();
       this.x += event.clientX - this.drag.x;
       this.y += event.clientY - this.drag.y;
       this.drag.x = event.clientX;
       this.drag.y = event.clientY;
       this.applyTransform();
+    });
+    // The canvas pans by transform only. Focusing a card that sits outside the
+    // clipped root makes the browser scroll the root to reveal it, which shifts
+    // every view computed from `x`/`y`; undo any such scroll.
+    this.root?.addEventListener('scroll', () => {
+      if (this.root) this.root.scrollTo(0, 0);
     });
     const stopDragging = () => {
       this.drag = null;
@@ -430,17 +523,20 @@ class FeedCanvas {
       .querySelector('[data-canvas-action="zoom-out"]')
       ?.addEventListener('click', () => this.zoomByFactor(1 / ZOOM_FACTOR));
     document
+      .querySelector('[data-canvas-action="unzoom"]')
+      ?.addEventListener('click', () => this.unzoom());
+    this.document?.addEventListener('click', (event) => this.handleTextClick(event));
+    document
       .querySelector('[data-canvas-action="reset"]')
       ?.addEventListener('click', () => this.reset());
-    this.document?.querySelectorAll('[data-post-read-toggle]').forEach((button) => {
-      button.addEventListener('click', (event) => {
-        event.stopPropagation();
-        const postElement = button.closest('.canvas-post');
-        const postId = postElement?.getAttribute('data-post-id');
-        if (!postId) return;
-        const post = this.findPost(postId);
-        if (post) this.changePostsReadState([postId], !post.read);
-      });
+    // Delegated so posts rendered after init (see setPosts) get the toggle too.
+    this.document?.addEventListener('click', (event) => {
+      const button = event.target.closest?.('[data-post-read-toggle]');
+      if (!button) return;
+      event.stopPropagation();
+      const postId = button.closest('.canvas-post')?.getAttribute('data-post-id');
+      const post = postId ? this.findPost(postId) : undefined;
+      if (post) this.changePostsReadState([postId], !post.read);
     });
     document.querySelectorAll('[data-canvas-read-all]').forEach((button) => {
       button.addEventListener('click', () => {
@@ -604,6 +700,7 @@ class FeedCanvas {
     if (!rect) return;
     const nextScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, this.scale * factor));
     if (nextScale === this.scale) return;
+    this.cancelAnimation();
     const focusX = clientX ?? rect.left + rect.width / 2;
     const focusY = clientY ?? rect.top + rect.height / 2;
     const contentX = (focusX - rect.left - this.x) / this.scale;
@@ -615,37 +712,83 @@ class FeedCanvas {
   }
 
   reset() {
+    this.cancelAnimation();
+    this.setSentenceHighlight(this.selectedLayout, this.selectedLayout === this.hoverLayout);
+    this.selectedLayout = null;
+    this.savedView = null;
+    this.syncUnzoomButton();
+    this.refreshVisibleCardStates();
     this.scale = 1;
     this.x = 40;
     this.y = 30;
     this.applyTransform();
   }
 
-  /** @param {{top: number, height: number, left: number, width: number}} layout */
+  /** @param {{top: number, height: number}} layout */
   zoomToLayout(layout) {
     const rect = this.getRootRect();
-    if (!rect || !this.document) return;
+    const posts = document.getElementById('canvas_posts');
+    if (!rect || !this.document || !posts) return;
     if (!this.savedView) this.savedView = { scale: this.scale, x: this.x, y: this.y };
-    const targetScale = Math.min(MAX_SCALE, Math.max(this.savedView.scale, TOPIC_ZOOM_SCALE));
-    const centerX = layout.left + layout.width / 2;
-    const centerY = layout.top + layout.height / 2;
-    this.scale = targetScale;
-    this.x = rect.width / 2 - centerX * targetScale;
-    this.y = rect.height / 2 - centerY * targetScale;
-    this.applyTransform();
+    const column = { left: posts.offsetLeft, width: posts.offsetWidth };
+    this.animateTo(focusView(layout, column, rect, this.savedView.scale));
+    this.syncUnzoomButton();
   }
 
   restoreView() {
     if (!this.savedView) return;
-    this.scale = this.savedView.scale;
-    this.x = this.savedView.x;
-    this.y = this.savedView.y;
+    const view = this.savedView;
     this.savedView = null;
+    this.syncUnzoomButton();
+    this.animateTo(view);
+  }
+
+  /** @returns {void} */
+  cancelAnimation() {
+    if (this.animationFrame) window.cancelAnimationFrame(this.animationFrame);
+    this.animationFrame = 0;
+  }
+
+  /**
+   * Glide to `view`. Scale is interpolated geometrically so the zoom feels
+   * even, position linearly. Any manual input cancels it.
+   *
+   * @param {{scale: number, x: number, y: number}} view
+   * @returns {void}
+   */
+  animateTo(view) {
+    this.cancelAnimation();
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const from = { scale: this.scale, x: this.x, y: this.y };
+    if (reduceMotion || (from.scale === view.scale && from.x === view.x && from.y === view.y)) {
+      this.setView(view);
+      return;
+    }
+    const start = window.performance.now();
+    const step = (now) => {
+      const progress = Math.min(1, (now - start) / FOCUS_ANIMATION_MS);
+      const eased = easeInOutCubic(progress);
+      this.setView({
+        scale: from.scale * (view.scale / from.scale) ** eased,
+        x: from.x + (view.x - from.x) * eased,
+        y: from.y + (view.y - from.y) * eased,
+      });
+      this.animationFrame = progress < 1 ? window.requestAnimationFrame(step) : 0;
+    };
+    this.animationFrame = window.requestAnimationFrame(step);
+  }
+
+  /** @param {{scale: number, x: number, y: number}} view */
+  setView(view) {
+    this.scale = view.scale;
+    this.x = view.x;
+    this.y = view.y;
     this.applyTransform();
   }
 
   /** @param {number} dx @param {number} dy */
   panBy(dx, dy) {
+    this.cancelAnimation();
     this.x += dx;
     this.y += dy;
     this.applyTransform();
@@ -654,6 +797,7 @@ class FeedCanvas {
   /** @param {'top'|'bottom'|'prev'|'next'} position */
   navigate(position) {
     if (!this.root || !this.document) return;
+    this.cancelAnimation();
     const pageStep = Math.max(120, this.root.clientHeight * PAGE_STEP_RATIO);
     if (position === 'top') {
       this.y = 30;
@@ -670,6 +814,14 @@ class FeedCanvas {
     const target = event.target;
     if (!(target instanceof Element)) return;
     if (target.matches('input, textarea, select') || target.isContentEditable) return;
+    if (event.key === 'Escape') {
+      // Leave Escape to open dialogs and menus; only an idle canvas unzooms.
+      if (event.defaultPrevented || target.closest('dialog, [role="menu"]') || !this.savedView)
+        return;
+      event.preventDefault();
+      this.unzoom();
+      return;
+    }
     /** @type {Record<string, () => void>} */
     const actions = {
       Home: () => this.navigate('top'),
@@ -787,6 +939,7 @@ class FeedCanvas {
     this.hoverLayout = null;
     // Nothing is selected any more, so there is no view left to restore to.
     this.savedView = null;
+    this.syncUnzoomButton();
 
     layouts.sort((left, right) => left.top - right.top);
     this.layouts = layouts;
@@ -872,7 +1025,7 @@ class FeedCanvas {
         const focusTarget = activeElement?.classList?.contains('canvas-topic-card__menu')
           ? activeCardAfterRender.querySelector('.canvas-topic-card__menu')
           : activeCardAfterRender;
-        focusTarget?.focus();
+        focusTarget?.focus({ preventScroll: true });
       }
     }
   }
@@ -946,18 +1099,84 @@ class FeedCanvas {
     this.refreshVisibleCardStates();
   }
 
-  /** @param {object} layout */
+  /** Card click: select the topic, or unzoom if it is already selected. @param {object} layout */
   selectLayout(layout) {
+    if (this.selectedLayout === layout) this.unzoom();
+    else this.focusLayout(layout);
+  }
+
+  /**
+   * Select a topic and zoom onto its text in the document.
+   *
+   * @param {object} layout
+   * @returns {void}
+   */
+  focusLayout(layout) {
+    const previous = this.selectedLayout;
+    if (previous === layout) return;
+    if (previous) this.setSentenceHighlight(previous, previous === this.hoverLayout);
+    this.selectedLayout = layout;
+    this.setSentenceHighlight(layout, true);
+    this.zoomToLayout(layout);
+    this.refreshVisibleCardStates();
+  }
+
+  /**
+   * Drop the selection and glide back to the view from before the first zoom.
+   *
+   * @returns {void}
+   */
+  unzoom() {
     const previous = this.selectedLayout;
     if (previous) this.setSentenceHighlight(previous, previous === this.hoverLayout);
-    this.selectedLayout = previous === layout ? null : layout;
-    if (this.selectedLayout) {
-      this.setSentenceHighlight(this.selectedLayout, true);
-      this.zoomToLayout(this.selectedLayout);
-    } else {
-      this.restoreView();
-    }
+    this.selectedLayout = null;
+    this.restoreView();
     this.refreshVisibleCardStates();
+  }
+
+  /** @returns {void} */
+  syncUnzoomButton() {
+    document.querySelectorAll('[data-canvas-action="unzoom"]').forEach((button) => {
+      button.disabled = !this.savedView;
+    });
+  }
+
+  /**
+   * The deepest topic whose text contains the sentence, so a click lands on
+   * the most specific topic on screen.
+   *
+   * @param {string} postId
+   * @param {number} number
+   * @returns {object|null}
+   */
+  layoutForSentence(postId, number) {
+    let best = null;
+    this.layouts.forEach((layout) => {
+      if (layout.postId !== postId || !layout.run.includes(number)) return;
+      if (!best || layout.node.depth > best.node.depth) best = layout;
+    });
+    return best;
+  }
+
+  /**
+   * Click on the document text zooms onto its topic. Ignored after a drag, over
+   * a text selection and on links or buttons.
+   *
+   * @param {MouseEvent} event
+   * @returns {void}
+   */
+  handleTextClick(event) {
+    const target = event.target;
+    if (!(target instanceof Element) || target.closest('a, button')) return;
+    if (this.dragMoved || !window.getSelection?.()?.isCollapsed) return;
+    const sentence = target.closest('.canvas-sentence[data-sentence-number]');
+    const postId = sentence?.closest('.canvas-post')?.getAttribute('data-post-id');
+    if (!sentence || !postId) return;
+    const layout = this.layoutForSentence(
+      postId,
+      Number(sentence.getAttribute('data-sentence-number'))
+    );
+    if (layout) this.focusLayout(layout);
   }
 
   /** @param {Element|null} card @returns {object|null} */
@@ -1014,7 +1233,7 @@ class FeedCanvas {
         event.preventDefault();
         this.focusedLayoutIndex = nextIndex;
         this.renderVisibleCards();
-        this.cardForLayoutIndex(nextIndex)?.focus();
+        this.cardForLayoutIndex(nextIndex)?.focus({ preventScroll: true });
         return;
       }
       if (event.key !== 'Enter' && event.key !== ' ') return;
