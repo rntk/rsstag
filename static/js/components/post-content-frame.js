@@ -1,6 +1,10 @@
 import React from 'react';
 import { buildPostDocument } from '../libs/post-content-document.js';
 import { fitFrame } from '../libs/post-content-frame-size.js';
+import { FRAME_INPUT_EVENT } from '../libs/scroll-anchor.js';
+
+/* Reader input inside the frame; reported so the page stops holding its scroll position. */
+const FRAME_INPUTS = ['wheel', 'touchstart', 'mousedown'];
 
 /** Re-dispatch frame key presses so page shortcuts keep working.
  * @param {KeyboardEvent} event @returns {void}
@@ -28,12 +32,14 @@ function forwardKey(event) {
 function listen(frame, doc, onSelect) {
   const select = () => onSelect();
   const resize = () => fitFrame(frame, doc);
+  const input = () => window.dispatchEvent(new window.Event(FRAME_INPUT_EVENT));
   const observer = window.ResizeObserver ? new window.ResizeObserver(resize) : null;
   observer?.observe(doc.body);
   doc.addEventListener('click', select);
   doc.addEventListener('focusin', select);
   doc.addEventListener('keydown', forwardKey);
   doc.addEventListener('keyup', forwardKey);
+  FRAME_INPUTS.forEach((type) => doc.addEventListener(type, input, { passive: true }));
   // Images report here as they arrive, before the frame's own load event.
   doc.addEventListener('load', resize, true);
   window.addEventListener('resize', resize);
@@ -44,6 +50,7 @@ function listen(frame, doc, onSelect) {
     doc.removeEventListener('focusin', select);
     doc.removeEventListener('keydown', forwardKey);
     doc.removeEventListener('keyup', forwardKey);
+    FRAME_INPUTS.forEach((type) => doc.removeEventListener(type, input));
     doc.removeEventListener('load', resize, true);
     window.removeEventListener('resize', resize);
   };
@@ -51,7 +58,7 @@ function listen(frame, doc, onSelect) {
 
 /** An article document, isolated from page CSS and from every other article. */
 export default class PostContentFrame extends React.Component {
-  /** @param {{html: string, url: string, words: string[], onSelect: Function}} props */
+  /** @param {{html: string, url: string, words: string[], wholeWords?: boolean, onSelect: Function}} props */
   constructor(props) {
     super(props);
     this.frame = React.createRef();
@@ -108,12 +115,12 @@ export default class PostContentFrame extends React.Component {
   }
 
   render() {
-    const { html, url, words } = this.props;
+    const { html, url, words, wholeWords } = this.props;
     // Selection/read-status updates must not reload images or reset frame focus.
-    const key = JSON.stringify([html, url, words]);
+    const key = JSON.stringify([html, url, words, wholeWords]);
     if (key !== this.documentKey) {
       this.documentKey = key;
-      this.source = buildPostDocument(html, url, words);
+      this.source = buildPostDocument(html, url, words, wholeWords);
     }
     return (
       <iframe

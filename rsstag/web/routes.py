@@ -321,6 +321,17 @@ class RSSTagRoutes:
                 "endpoint": "on_s_tree_get",
                 "methods": ["GET"],
             },
+            {"url": "/posts-search", "endpoint": "on_posts_search_get", "methods": ["GET"]},
+            {
+                "url": "/api/posts-search/filter",
+                "endpoint": "on_posts_search_filter_post",
+                "methods": ["POST"],
+            },
+            {
+                "url": "/api/posts-search/rank",
+                "endpoint": "on_posts_search_rank_post",
+                "methods": ["POST"],
+            },
             {
                 "url": "/posts/<string:pids>",
                 "endpoint": "on_posts_get",

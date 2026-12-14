@@ -80,6 +80,10 @@ module.exports = [
       'storages/posts-storage.js',
       'libs/rsstag_utils.js',
       'libs/source-grouping.js',
+      'libs/posts-search.js',
+      'storages/posts-search-storage.js',
+      'components/posts-search-panel.js',
+      'libs/scroll-anchor.js',
     ],
     languageOptions: {
       ecmaVersion: 'latest',

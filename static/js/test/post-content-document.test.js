@@ -1,10 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import { buildPostDocument } from '../libs/post-content-document.js';
 
-/** @param {string} html @param {string[]} words @returns {Document} */
-function build(html, words = []) {
+/** @param {string} html @param {string[]} words @param {boolean} wholeWords @returns {Document} */
+function build(html, words = [], wholeWords = false) {
   return new window.DOMParser().parseFromString(
-    buildPostDocument(html, 'https://author.example/articles/post', words),
+    buildPostDocument(html, 'https://author.example/articles/post', words, wholeWords),
     'text/html'
   );
 }
@@ -58,6 +58,22 @@ describe('isolated post document', () => {
     expect(external.rel).toBe('noopener noreferrer');
     expect(local.getAttribute('href')).toBe('about:srcdoc#note');
     expect(local.target).toBe('_self');
+  });
+
+  it('marks complete filter terms, including phrases and non-Latin forms', () => {
+    const doc = build(
+      '<p>Cat, cats, category, СЛОВА, подслова, New York, and C++.</p>',
+      ['cat', 'cats', 'слова', 'new york', 'and', 'c++'],
+      true
+    );
+    expect([...doc.querySelectorAll('mark')].map((mark) => mark.textContent)).toEqual([
+      'Cat',
+      'cats',
+      'СЛОВА',
+      'New York',
+      'and',
+      'C++',
+    ]);
   });
 
   it('handles missing HTML and invalid source URLs', () => {

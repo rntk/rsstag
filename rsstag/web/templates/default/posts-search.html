@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>Posts search</title>
+    {% include "head-data.html" %}
+    <script type="text/javascript" src="/static/js/d3.v6.min.js"></script>
+</head>
+
+<body class="font-body selection:bg-secondary-container bg-background">
+    {% from 'site-header.html' import site_header with context %}
+
+    {{ site_header(active='') }}
+
+    <main class="min-h-screen">
+        <div class="max-w-[1600px] mx-auto">
+            <div class="px-4 py-3">
+                <div class="flex items-center justify-between mb-2">
+                    <div class="flex items-baseline space-x-3">
+                        <h2 class="text-lg font-headline font-bold text-primary">Posts search</h2>
+                        <div id="posts_stat" class="text-sm text-on-surface-variant font-medium"></div>
+                    </div>
+                </div>
+                <div id="posts_search_panel" class="mb-3"></div>
+                <div id="posts_page" class="space-y-3"></div>
+                <div id="posts_page1" class="mt-3"></div>
+            </div>
+        </div>
+    </main>
+
+    <script type="text/javascript">
+        window.posts_list = [];
+        window.group = '{{ group }}';
+        window.group_title = '{{ tag }}';
+        window.words = {{ words | json }};
+        window.rss_settings = {{ user_settings | json }};
+        window.posts_search_default_read = {{ default_read | tojson }};
+        window.posts_search_categories = {{ categories | tojson }};
+        window.posts_search_feeds = {{ feeds | tojson }};
+    </script>
+    <div id="progressbar" class="fixed bottom-0 left-0 h-1 bg-primary transition-all duration-300"></div>
+</body>
+
+</html>

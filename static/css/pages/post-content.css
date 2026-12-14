@@ -156,3 +156,8 @@
   border: 0;
   min-height: 1px;
 }
+
+.post_content--loading {
+  color: var(--rsst-ink-tertiary);
+  font-style: italic;
+}

@@ -2,6 +2,8 @@
 import { createRoot } from 'react-dom/client';
 import { renderToRoot } from '../libs/render-helper.js';
 import PostsStorage from '../storages/posts-storage.js';
+import PostsSearchStorage from '../storages/posts-search-storage.js';
+import PostsSearchPanel from '../components/posts-search-panel.js';
 import { PostTabs } from '../components/post-tabs.js';
 import EventsSystem from '../libs/event_system.js';
 import SettingsMenu from '../components/settings-menu.js';
@@ -432,6 +434,9 @@ export function resolvePageType(path) {
   ) {
     return 'tags-group';
   }
+  if (path === '/posts-search') {
+    return 'posts-search';
+  }
   if (
     /^\/feed*/.test(path) ||
     /^\/category*/.test(path) ||
@@ -712,6 +717,20 @@ export function initApp() {
     );
     renderToRoot('posts_stat', <PostsNumbers ES={window.EVSYS} />);
     posts_storage.start();
+  } else if (pageType === 'posts-search') {
+    const posts_storage = new PostsSearchStorage(window.EVSYS);
+    renderToRoot('posts_page', <PostTabs ES={window.EVSYS} words_from_hash="" />);
+    renderToRoot('posts_stat', <PostsNumbers ES={window.EVSYS} />);
+    posts_storage.start();
+    renderToRoot(
+      'posts_search_panel',
+      <PostsSearchPanel
+        storage={posts_storage}
+        defaultRead={window.posts_search_default_read}
+        categories={window.posts_search_categories || []}
+        feeds={window.posts_search_feeds || []}
+      />
+    );
   } else if (pageType === 'tag-info') {
     let tag = window.initial_tag;
     initTagAnthologyAction();

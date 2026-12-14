@@ -6,58 +6,61 @@ import { stopwords } from '../libs/stopwords.js';
 export default class PostsItem extends React.Component {
   constructor(props) {
     super(props);
-    this.state = {
-      post: props.post,
-      tag: props.tag,
-      words: props.words,
-    };
-    this.showed = false;
     this.clickReadButton = this.clickReadButton.bind(this);
     this.showPostLinks = this.showPostLinks.bind(this);
     this.changePostsContentState = this.changePostsContentState.bind(this);
     this.setCurrent = this.setCurrent.bind(this);
-    this.getNode = this.getNode.bind(this);
     this.stopw = stopwords();
   }
 
   setCurrent() {
-    this.props.ES.trigger(this.props.ES.SET_CURRENT_POST, this.state.post.pos);
+    this.props.ES.trigger(this.props.ES.SET_CURRENT_POST, this.props.post.pos);
   }
 
   clickReadButton() {
     this.props.ES.trigger(this.props.ES.CHANGE_POSTS_STATUS, {
-      ids: [this.state.post.pos],
-      readed: !this.state.post.post.read,
+      ids: [this.props.post.pos],
+      readed: !this.props.post.post.read,
     });
   }
 
   showPostLinks() {
-    this.props.ES.trigger(this.props.ES.SHOW_POST_LINKS, this.state.post.pos);
+    this.props.ES.trigger(this.props.ES.SHOW_POST_LINKS, this.props.post.pos);
   }
 
   changePostsContentState() {
     this.props.ES.trigger(this.props.ES.CHANGE_POSTS_CONTENT_STATE, {
-      ids: [this.state.post.pos],
-      showed: !this.state.post.showed,
+      ids: [this.props.post.pos],
+      showed: !this.props.post.showed,
     });
   }
 
-  componentDidUpdate() {
-    if (this.state.post.current && this.showed !== !!this.state.post.showed) {
-      this.showed = this.state.post.showed;
-      window.scrollTo(0, this.node.offsetTop);
-      this.need_scroll = false;
+  renderContent(post) {
+    if (!post.showed) {
+      return post.loading ? (
+        <div className="post_content post_content--loading">Loading post…</div>
+      ) : null;
     }
-  }
-
-  getNode(node) {
-    this.node = node;
+    return (
+      <div className="post_content">
+        <PostContentFrame
+          html={post.post.content.content || ''}
+          url={post.post.url}
+          words={
+            this.props.filterWords ??
+            (this.props.words || []).filter((word) => !this.stopw.has(word))
+          }
+          wholeWords={this.props.filterWords !== undefined}
+          onSelect={this.setCurrent}
+        />
+      </div>
+    );
   }
 
   render() {
-    if (this.state) {
+    if (this.props.post) {
       let links = '',
-        post = this.state.post,
+        post = this.props.post,
         read_button_class = post.post.read ? 'read' : 'unread';
       if (post.links) {
         let tags = [],
@@ -141,12 +144,15 @@ export default class PostsItem extends React.Component {
             {clst_link}
             {topics}
             {tags}
+            <a href={`/download/posts/${post.pos}`} className="download_button" download>
+              Download
+            </a>
           </div>
         );
       }
       let post_tag_contexts = [];
       if (post.post.lemmas && post.post.lemmas.length) {
-        let tags = this.state.tag.split(' ');
+        let tags = this.props.tag.split(' ');
         const wwindow = 5;
         let words = post.post.lemmas.split(' ');
         for (let tag of tags) {
@@ -178,9 +184,9 @@ export default class PostsItem extends React.Component {
 
       return (
         <div
-          className={'post ' + (this.state.post.current ? 'current_post' : '')}
+          className={'post ' + (post.current ? 'current_post' : '')}
           key={post.pos}
-          ref={this.getNode}
+          data-post-id={post.pos}
           onClick={this.setCurrent}
         >
           <a name={'p' + post.pos}></a>
@@ -197,17 +203,14 @@ export default class PostsItem extends React.Component {
             #{post.pos} |{post.category_title} |<b className="post_feed_title">{post.feed_title}</b>{' '}
             |{post.post.date}
             {post.post.clusters ? ' | ' + post.post.clusters.join(', ') : ''}
-          </div>
-          <div className={'post_content ' + (post.showed ? '' : 'hide')}>
-            {post.showed && (
-              <PostContentFrame
-                html={post.post.content.content || ''}
-                url={post.post.url}
-                words={(this.state.words || []).filter((word) => !this.stopw.has(word))}
-                onSelect={this.setCurrent}
-              />
+            {typeof post.relevance === 'number' && (
+              <span className="post_relevance" title="Relevance to the search query">
+                {' | '}
+                {Math.round(post.relevance)}%
+              </span>
             )}
           </div>
+          {this.renderContent(post)}
           <div className="post_tag_contexts">{post_tag_contexts}</div>
           <div className="post_tools">
             <span className="post_show_content" onClick={this.changePostsContentState}>
@@ -219,9 +222,6 @@ export default class PostsItem extends React.Component {
             <span className={'read_button ' + read_button_class} onClick={this.clickReadButton}>
               {read_button_class}
             </span>
-            <a href={`/download/posts/${post.pos}`} className="download_button" download>
-              Download
-            </a>
             <div className={'post_links_content ' + (post.links ? '' : 'hide')}>{links}</div>
           </div>
         </div>

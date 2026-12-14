@@ -123,12 +123,16 @@ export default class PostsStorage {
         if (state.posts.has(id)) {
           let post = state.posts.get(id);
 
+          if (post.loading) {
+            return;
+          }
           if (post.post.content.content === undefined) {
+            post.loading = true;
             ids.push(id);
           } else {
             post.showed = true;
-            changed = true;
           }
+          changed = true;
         }
       });
     } else {
@@ -152,6 +156,18 @@ export default class PostsStorage {
     }
   }
 
+  clearLoading(ids) {
+    let state = this.getState();
+
+    ids.forEach((id) => {
+      let post = state.posts.get(String(id));
+      if (post) {
+        post.loading = false;
+      }
+    });
+    this.setState(state);
+  }
+
   fetchPostsContent(ids) {
     if (ids) {
       rsstag_utils
@@ -173,6 +189,7 @@ export default class PostsStorage {
               if (state.posts.has(id)) {
                 let post = state.posts.get(id);
                 post.showed = true;
+                post.loading = false;
                 post.post.content.content = content.content;
                 state.posts.set(id, post);
                 changed = true;
@@ -181,11 +198,15 @@ export default class PostsStorage {
             if (changed) {
               this.setState(state);
             }
+            // Posts the server returned no content for must not stay "Loading".
+            this.clearLoading(ids);
           } else {
+            this.clearLoading(ids);
             this.errorMessage('Can`t fetch posts content');
           }
         })
         .catch((err) => {
+          this.clearLoading(ids);
           this.errorMessage('Can`t fetch posts content.', err);
         });
     }
@@ -217,28 +238,7 @@ export default class PostsStorage {
         })
         .then((resp) => {
           if (resp.data) {
-            let state = this.getState(),
-              changed = false;
-
-            data.ids.forEach((post_id) => {
-              let id = String(post_id);
-
-              if (state.posts.has(id)) {
-                let post = state.posts.get(id);
-
-                if (post.post.read !== data.readed) {
-                  post.post.read = data.readed;
-                  state.posts.set(id, post);
-                  changed = true;
-                }
-              }
-            });
-            if (changed) {
-              if (this.isNeedReadedChange(state)) {
-                state.readed = !state.readed;
-              }
-              this.setState(state);
-            }
+            this.applyPostsStatus(data);
           } else {
             this.errorMessage('Can`t change posts status');
           }
@@ -247,6 +247,31 @@ export default class PostsStorage {
           //mutate state
           this.errorMessage('Can`t change posts status.', err);
         });
+    }
+  }
+
+  applyPostsStatus(data) {
+    let state = this.getState(),
+      changed = false;
+
+    data.ids.forEach((post_id) => {
+      let id = String(post_id);
+
+      if (state.posts.has(id)) {
+        let post = state.posts.get(id);
+
+        if (post.post.read !== data.readed) {
+          post.post.read = data.readed;
+          state.posts.set(id, post);
+          changed = true;
+        }
+      }
+    });
+    if (changed) {
+      if (this.isNeedReadedChange(state)) {
+        state.readed = !state.readed;
+      }
+      this.setState(state);
     }
   }
 

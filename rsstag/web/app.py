@@ -51,6 +51,8 @@ import rsstag.web.system as system_handlers
 import rsstag.web.browse as browse_handlers
 import rsstag.web.quality as quality_handlers
 import rsstag.web.grouping_cache as grouping_cache_handlers
+import rsstag.web.posts_search as posts_search_handlers
+from rsstag.posts_search.ranker import prepare_ranks_cache
 
 from rsstag.llm.router import LLMRouter
 from rsstag.llm import LLMCache
@@ -92,6 +94,7 @@ HANDLER_MODULES = (
     browse_handlers,
     quality_handlers,
     grouping_cache_handlers,
+    posts_search_handlers,
 )
 
 
@@ -182,6 +185,7 @@ class RSSTagApplication(object):
         self.paths = RssTagPaths(self.db)
         self.paths.prepare()
         self.quality = RssTagQuality(self.db)
+        prepare_ranks_cache(self.db)
         self.routes = RSSTagRoutes(self.config["settings"]["host_name"], handlers=self)
         self.endpoints = {}
         self.update_endpoints()

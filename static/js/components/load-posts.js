@@ -14,7 +14,7 @@ export class LoadPosts extends React.Component {
   render() {
     return (
       <div className="load_more_posts">
-        <button onClick={this.loadMore}>Load more</button>
+        <button onClick={this.loadMore}>{this.props.label || 'Load more'}</button>
       </div>
     );
   }

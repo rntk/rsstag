@@ -14,13 +14,16 @@ function articleBase(value, fallback) {
 }
 
 /** Highlight text without touching CSS, attributes, or raw-text elements.
- * @param {Document} doc @param {string[]} words @returns {void}
+ * @param {Document} doc @param {string[]} words @param {boolean} wholeWords @returns {void}
  */
-export function highlightPostText(doc, words) {
+export function highlightPostText(doc, words, wholeWords = false) {
   const terms = [...new Set(words.filter(Boolean))].sort((a, b) => b.length - a.length);
   if (!terms.length) return;
   const escaped = terms.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-  const pattern = new RegExp(`(${escaped.join('|')})`, 'gi');
+  const alternatives = escaped.join('|');
+  const pattern = wholeWords
+    ? new RegExp(`(?<![\\p{L}\\p{M}\\p{N}_])(?:${alternatives})(?![\\p{L}\\p{M}\\p{N}_])`, 'giu')
+    : new RegExp(`(?:${alternatives})`, 'gi');
   const walker = doc.createTreeWalker(doc.body, 4);
   /** @type {Text[]} */
   const nodes = [];
@@ -51,10 +54,10 @@ export function highlightPostText(doc, words) {
 /**
  * Keep author CSS, but remove active HTML before serialization. Sandbox and CSP
  * also enforce script blocking; sanitization alone is not the security boundary.
- * @param {string} html @param {string} url @param {string[]} words
+ * @param {string} html @param {string} url @param {string[]} words @param {boolean} wholeWords
  * @returns {string}
  */
-export function buildPostDocument(html, url, words = []) {
+export function buildPostDocument(html, url, words = [], wholeWords = false) {
   const doc = new window.DOMParser().parseFromString(html || '', 'text/html');
   for (const element of doc.querySelectorAll(BLOCKED_ELEMENTS)) element.remove();
   for (const element of doc.querySelectorAll('*')) {
@@ -90,6 +93,6 @@ export function buildPostDocument(html, url, words = []) {
   stylesheet.rel = 'stylesheet';
   stylesheet.href = `${window.location.origin}/static/css/pages/post-content-frame.css`;
   doc.head.prepend(policy, base, stylesheet);
-  highlightPostText(doc, words);
+  highlightPostText(doc, words, wholeWords);
   return `<!doctype html>\n${doc.documentElement.outerHTML}`;
 }

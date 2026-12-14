@@ -355,9 +355,12 @@ test('source imports React', () => {
   assert.ok(/import React from/.test(src), 'should import React');
 });
 
-test('source imports PostsListS', () => {
+test('source imports AnchoredPostsList', () => {
   const src = readSource();
-  assert.ok(/import\s*\{\s*PostsListS\s*\}\s*from/.test(src), 'should import PostsListS');
+  assert.ok(
+    /import\s*\{\s*AnchoredPostsList\s*\}\s*from/.test(src),
+    'should import AnchoredPostsList'
+  );
 });
 
 test('source imports WordTree', () => {

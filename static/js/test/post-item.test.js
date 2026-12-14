@@ -38,27 +38,6 @@ test('constructor calls super(props)', () => {
   assert.ok(/super\s*\(\s*props\s*\)/.test(src), 'should call super(props)');
 });
 
-test('constructor initializes state with post, tag, words', () => {
-  const src = readSource();
-  assert.ok(
-    /this\.state\s*=\s*\{[\s\S]*?post\s*:\s*props\.post/.test(src),
-    'should set state.post from props.post'
-  );
-  assert.ok(
-    /this\.state\s*=\s*\{[\s\S]*?tag\s*:\s*props\.tag/.test(src),
-    'should set state.tag from props.tag'
-  );
-  assert.ok(
-    /this\.state\s*=\s*\{[\s\S]*?words\s*:\s*props\.words/.test(src),
-    'should set state.words from props.words'
-  );
-});
-
-test('constructor initializes showed as false', () => {
-  const src = readSource();
-  assert.ok(/this\.showed\s*=\s*false/.test(src), 'should initialize this.showed = false');
-});
-
 test('constructor binds clickReadButton method', () => {
   const src = readSource();
   assert.ok(
@@ -89,11 +68,6 @@ test('constructor binds setCurrent method', () => {
     /this\.setCurrent\s*=\s*this\.setCurrent\.bind\(this\)/.test(src),
     'should bind setCurrent'
   );
-});
-
-test('constructor binds getNode method', () => {
-  const src = readSource();
-  assert.ok(/this\.getNode\s*=\s*this\.getNode\.bind\(this\)/.test(src), 'should bind getNode');
 });
 
 test('constructor initializes stopw from stopwords()', () => {
@@ -167,44 +141,31 @@ test('post bodies use the isolated frame renderer', () => {
   assert.ok(!/stripGlobalStyles|dangerHTML\(/.test(src));
 });
 
-test('source declares getNode method', () => {
-  const src = readSource();
-  assert.ok(/getNode\s*\(/.test(src), 'should declare getNode() method');
-});
-
-test('getNode stores node reference as this.node', () => {
-  const src = readSource();
-  assert.ok(/this\.node\s*=\s*node/.test(src), 'should store node as this.node');
-});
-
 // ============================================================
-// Lifecycle method tests
+// Scroll stability tests
 // ============================================================
 
-test('source declares componentDidUpdate lifecycle method', () => {
+test('does not scroll the window itself; the list keeps the reader in place', () => {
+  const src = readSource();
+  assert.ok(!/window\.scroll/.test(src), 'should not call window.scrollTo/scrollBy');
+});
+
+test('root element exposes data-post-id for scroll anchoring', () => {
+  const src = readSource();
+  assert.ok(/data-post-id=\{post\.pos\}/.test(src), 'should set data-post-id');
+});
+
+test('renders full post content without preview clipping or Read full post button', () => {
   const src = readSource();
   assert.ok(
-    /componentDidUpdate\s*\(\s*\)\s*\{/.test(src),
-    'should declare componentDidUpdate() method'
+    !/post_content--preview|post_content__expand|Read full post/.test(src),
+    'should not include preview clipping or Read full post button'
   );
 });
 
-test('componentDidUpdate checks post.current and showed state', () => {
+test('shows a loading placeholder while content is fetched', () => {
   const src = readSource();
-  assert.ok(/this\.state\.post\.current/.test(src), 'should check state.post.current');
-});
-
-test('componentDidUpdate calls window.scrollTo', () => {
-  const src = readSource();
-  assert.ok(/window\.scrollTo/.test(src), 'should call window.scrollTo');
-});
-
-test('componentDidUpdate uses node.offsetTop', () => {
-  const src = readSource();
-  assert.ok(
-    /this\.node\.offsetTop/.test(src),
-    'should use this.node.offsetTop for scroll position'
-  );
+  assert.ok(/post\.loading/.test(src), 'should render loading state');
 });
 
 // ============================================================
@@ -227,11 +188,6 @@ test('render returns div with post CSS class', () => {
 test('render uses current_post class conditionally', () => {
   const src = readSource();
   assert.ok(/current_post/.test(src), 'should conditionally apply current_post class');
-});
-
-test('render uses ref callback with getNode', () => {
-  const src = readSource();
-  assert.ok(/ref\s*=\s*\{?\s*this\.getNode/.test(src), 'should use getNode as ref callback');
 });
 
 test('render sets onClick to setCurrent on main div', () => {

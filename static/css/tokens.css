@@ -36,10 +36,8 @@
   --rsst-header-bg: rgb(250 251 247 / 92%);
 
   /* Typography */
-  --rsst-font-head:
-    Arial, Helvetica, sans-serif;
-  --rsst-font-body:
-    Arial, Helvetica, sans-serif;
+  --rsst-font-head: Arial, Helvetica, sans-serif;
+  --rsst-font-body: Arial, Helvetica, sans-serif;
 
   /* Spacing scale */
   --rsst-space-1: 4px;
@@ -75,7 +73,8 @@ html {
 }
 
 .material-symbols-outlined {
-  font-family: Arial, "Segoe UI Symbol", "Apple Symbols", "Noto Sans Symbols",
+  font-family:
+    Arial, "Segoe UI Symbol", "Apple Symbols", "Noto Sans Symbols",
     "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
   font-weight: normal;
   font-style: normal;

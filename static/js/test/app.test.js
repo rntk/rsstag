@@ -140,6 +140,7 @@ test('resolvePageType handles expected routes and fallback', () => {
     ['/feed', 'posts-list'],
     ['/category/news', 'posts-list'],
     ['/posts/demo', 'posts-list'],
+    ['/posts-search', 'posts-search'],
     ['/tag-info/demo', 'tag-info'],
     ['/tag-net', 'tag-net'],
     ['/topics-mindmap', 'topics-mindmap'],

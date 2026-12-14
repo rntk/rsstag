@@ -1,6 +1,6 @@
 'use strict';
 import React from 'react';
-import { PostsListS } from './posts-list.js';
+import { AnchoredPostsList } from './posts-list.js';
 import WordTree from './wordtree.js';
 import PostsWordsCloud from './posts-wordscloud.js';
 import { PostsTags } from './post-tags.js';
@@ -101,7 +101,7 @@ export class PostTabs extends React.Component {
               <ShowAllButton ES={this.props.ES} posts={this.state.posts} />
             </span>
           </div>
-          {PostsListS(this.state.posts, this.props.ES)}
+          <AnchoredPostsList posts={this.state.posts} ES={this.props.ES} />
         </React.Fragment>
       );
     }

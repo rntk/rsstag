@@ -194,6 +194,75 @@ class RssTagPosts:
             query["read"] = not only_unread
         return self._db.posts.count_documents(query)
 
+    @staticmethod
+    def tags_filter_query(
+        owner: str,
+        tags: List[str],
+        match_all: bool,
+        read: Optional[bool] = None,
+        categories: Optional[List[str]] = None,
+        feeds: Optional[List[str]] = None,
+    ) -> dict:
+        """Owner's posts with all (``match_all``) or any of ``tags``, from any selected source.
+
+        Sources are the union of ``categories`` and ``feeds``; none selected means all sources.
+        No tags means tags are not filtered.
+        """
+        query: dict = {"owner": owner}
+        if tags:
+            query["tags"] = {"$all" if match_all else "$in": list(tags)}
+        query.update(RssTagPosts.sources_query(categories, feeds))
+        if read is not None:
+            query["read"] = read
+        return query
+
+    @staticmethod
+    def sources_query(
+        categories: Optional[List[str]], feeds: Optional[List[str]]
+    ) -> dict:
+        """Posts in any of ``categories`` or from any of ``feeds``; empty when neither is set."""
+        parts: List[dict] = []
+        if categories:
+            parts.append({"category_id": {"$in": list(categories)}})
+        if feeds:
+            parts.append({"feed_id": {"$in": list(feeds)}})
+        if len(parts) > 1:
+            return {"$or": parts}
+        return parts[0] if parts else {}
+
+    def find_by_tags_filter(
+        self,
+        owner: str,
+        tags: List[str],
+        match_all: bool,
+        read: Optional[bool] = None,
+        projection: Optional[dict] = None,
+        limit: int = 0,
+        categories: Optional[List[str]] = None,
+        feeds: Optional[List[str]] = None,
+    ) -> Iterator[dict]:
+        query: dict = self.tags_filter_query(
+            owner, tags, match_all, read, categories, feeds
+        )
+        return (
+            self._db.posts.find(query, projection=projection)
+            .sort([("unix_date", DESCENDING)])
+            .limit(limit)
+        )
+
+    def count_by_tags_filter(
+        self,
+        owner: str,
+        tags: List[str],
+        match_all: bool,
+        read: Optional[bool] = None,
+        categories: Optional[List[str]] = None,
+        feeds: Optional[List[str]] = None,
+    ) -> int:
+        return self._db.posts.count_documents(
+            self.tags_filter_query(owner, tags, match_all, read, categories, feeds)
+        )
+
     def get_by_feed_id(
         self,
         owner: str,
