@@ -65,6 +65,7 @@ import {
   setupGlobalTools as setupHierarchyGlobalTools,
 } from '../components/feed-hierarchy.js';
 import { initTagNgramChartPage } from '../components/tag-ngram-chart.js';
+import CanvasTopicsControl from '../components/canvas-topics.js';
 
 function buildGroupedTopicsHierarchy(flatTopics, tagName) {
   const root = { name: 'root', children: [] };
@@ -765,6 +766,7 @@ export function initApp() {
   } else if (pageType === 'canvas') {
     setupCanvasGlobalTools();
     new FeedCanvas().init();
+    new CanvasTopicsControl().init();
   } else if (pageType === 'hierarchy') {
     setupHierarchyGlobalTools();
     new FeedHierarchy().init();

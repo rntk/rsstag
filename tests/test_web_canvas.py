@@ -157,6 +157,40 @@ class TestWebCanvas(MongoWebTestCase):
         self.assertIn(b'"read": false', response.data)
         self.assertNotIn(b"Excluded post", response.data)
 
+    def test_canvas_reports_topics_status_for_generate_button(self) -> None:
+        sid, feed_id = self._seed_canvas()
+        user, _ = self.seed_test_user("canvas-user")
+        self.db_helper.init_db_from_dict(
+            self.test_db,
+            {
+                "posts": [
+                    {
+                        "owner": user["sid"],
+                        "pid": "canvas-post-2",
+                        "feed_id": feed_id,
+                        "category_id": "canvas-category",
+                        "processing": 0,
+                        "read": False,
+                        "tags": ["canvas"],
+                        "unix_date": 1,
+                        "url": "https://example.com/canvas-post-2",
+                        "content": {
+                            "title": "Ungrouped post",
+                            "content": gzip.compress(b"No topics yet."),
+                        },
+                    }
+                ]
+            },
+        )
+        client = self.get_authenticated_client(sid)
+
+        response = client.get(f"/canvas?feed={feed_id}")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"data-canvas-generate", response.data)
+        self.assertIn(b'"topics_status": "ready"', response.data)
+        self.assertIn(b'"topics_status": "missing"', response.data)
+
     def test_canvas_filters_by_tag_without_feed(self) -> None:
         sid, _ = self._seed_canvas()
         client = self.get_authenticated_client(sid)

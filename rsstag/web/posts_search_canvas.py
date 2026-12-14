@@ -13,7 +13,7 @@ from pymongo.errors import PyMongoError
 from werkzeug.wrappers import Request, Response
 
 from rsstag.tasks import SCOPE_MODE_POSTS, TASK_POST_GROUPING
-from rsstag.web.posts import _build_canvas_post
+from rsstag.web.posts import TOPICS_MISSING, _build_canvas_post, topics_status
 from rsstag.web.posts_search import (
     _categories,
     _feed_options,
@@ -26,10 +26,6 @@ if TYPE_CHECKING:
     from rsstag.web.app import RSSTagApplication
 
 MAX_CANVAS_PIDS: int = 100
-TOPICS_READY: str = "ready"
-TOPICS_PENDING: str = "pending"
-TOPICS_MISSING: str = "missing"
-TOPICS_FAILED: str = "failed"
 CANVAS_PROJECTION: dict[str, bool] = {
     "_id": False,
     "pid": True,
@@ -75,17 +71,6 @@ def _feeds_by_id(
         return {}
     feeds: Any = app.feeds.get_by_feed_ids(owner, feed_ids, FEED_PROJECTION)
     return {str(feed["feed_id"]): feed for feed in feeds}
-
-
-def topics_status(
-    post: Mapping[str, Any], built: Mapping[str, Any], pending: set[str]
-) -> str:
-    """``ready`` with topics, ``failed`` when grouping ran without any, else queue state."""
-    if built.get("groups") and built.get("sentences"):
-        return TOPICS_READY
-    if "grouping" in post:
-        return TOPICS_FAILED
-    return TOPICS_PENDING if str(post["pid"]) in pending else TOPICS_MISSING
 
 
 def _canvas_posts(

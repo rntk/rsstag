@@ -4,6 +4,7 @@ import re
 import gzip
 import logging
 from collections import defaultdict
+from collections.abc import Mapping
 from urllib.parse import unquote_plus, unquote, quote_plus, urlencode
 import requests  # Add requests import
 
@@ -1204,6 +1205,43 @@ def _build_canvas_post(
     }
 
 
+TOPICS_READY: str = "ready"
+TOPICS_PENDING: str = "pending"
+TOPICS_MISSING: str = "missing"
+TOPICS_FAILED: str = "failed"
+
+
+def topics_status(
+    post: Mapping[str, Any], built: Mapping[str, Any], pending: set[str]
+) -> str:
+    """``ready`` with topics, ``failed`` when grouping ran without any, else queue state."""
+    if built.get("groups") and built.get("sentences"):
+        return TOPICS_READY
+    if "grouping" in post:
+        return TOPICS_FAILED
+    return TOPICS_PENDING if str(post["pid"]) in pending else TOPICS_MISSING
+
+
+def _attach_topics_status(
+    app: "RSSTagApplication",
+    owner: str,
+    db_posts: list[dict[str, Any]],
+    built_posts: list[dict[str, Any]],
+) -> None:
+    """Set ``topics_status`` on each built canvas post (same order as ``db_posts``)."""
+    ungrouped: list[str] = [
+        str(post["pid"])
+        for post, built in zip(db_posts, built_posts)
+        if not (built.get("groups") and built.get("sentences"))
+        and "grouping" not in post
+    ]
+    pending: set[str] = (
+        app.tasks.get_pending_grouping_post_ids(owner, ungrouped) if ungrouped else set()
+    )
+    for post, built in zip(db_posts, built_posts):
+        built["topics_status"] = topics_status(post, built, pending)
+
+
 def _strip_canvas_sentence_text(posts: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Drop sentence text from the canvas client payload.
 
@@ -1299,6 +1337,7 @@ def on_canvas_get(
         "content.title": True,
         "tags": True,
         "feed_id": True,
+        "grouping": True,
     }
     try:
         context_tags: list[str] = _get_context_tags(user) or []
@@ -1343,6 +1382,7 @@ def on_canvas_get(
             )
         } if feed_ids else {}
         canvas_posts: list[dict[str, Any]] = []
+        kept_db_posts: list[dict[str, Any]] = []
         for post in db_posts:
             bypass: bool = text_filter_active and _post_tags_match(post, tag)
             built_post: dict[str, Any] = _build_canvas_post(
@@ -1358,6 +1398,8 @@ def on_canvas_get(
             if text_filter_active and not bypass and not built_post["groups"]:
                 continue
             canvas_posts.append(built_post)
+            kept_db_posts.append(post)
+        _attach_topics_status(app, user["sid"], kept_db_posts, canvas_posts)
     except Exception as exc:
         logging.exception(
             "Unable to build canvas for feed %s, category %s, and tag %s: %s",

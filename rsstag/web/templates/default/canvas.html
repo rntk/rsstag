@@ -43,6 +43,10 @@
     </main>
 
     <div class="feed-canvas__controls" aria-label="Canvas controls">
+        <div class="feed-canvas__topics-controls" aria-label="Topics generation">
+            <span class="feed-canvas__topics-label" data-canvas-topics role="status" aria-live="polite"></span>
+            <button type="button" data-canvas-generate hidden>Generate topics</button>
+        </div>
         <div class="feed-canvas__read-controls" aria-label="Post read status">
             <button type="button" data-canvas-read-all="true">Read all</button>
             <button type="button" data-canvas-read-all="false">Unread all</button>

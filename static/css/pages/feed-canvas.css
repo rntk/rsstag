@@ -723,6 +723,24 @@
   cursor: default;
 }
 
+.feed-canvas__topics-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 5px;
+  border-right: 1px solid #d4d8d0;
+  font-size: 12px;
+  color: #4e584b;
+
+  &:has([hidden]):not(:has(.feed-canvas__topics-label:not(:empty))) {
+    display: none;
+  }
+}
+
+.feed-canvas__topics-label.is-error {
+  color: #a22920;
+}
+
 .feed-canvas__levels,
 .feed-canvas__read-controls {
   display: flex;
