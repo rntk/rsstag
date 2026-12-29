@@ -21,8 +21,8 @@ SOURCE_CATEGORY: str = "category"
 
 DEFAULT_LIMIT: int = 50
 MAX_LIMIT: int = 300
-MAX_SOURCES: int = 40
-MAX_POSTS: int = 4000
+MAX_SOURCES: int = 1000
+MAX_POSTS: int = 30000
 MAX_JUDGED_POSTS: int = 1000
 MAX_QUERY_CHARS: int = 4000
 
@@ -48,6 +48,9 @@ def _normalize_sources(raw: Any) -> List[Dict[str, str]]:
             "kind": str(item.get("kind") or ""),
             "id": str(item.get("id") or "").strip(),
         }
+        # A category can hold feeds of several providers; this narrows it to one.
+        if source["kind"] == SOURCE_CATEGORY and item.get("provider"):
+            source["provider"] = str(item["provider"])
         if source["kind"] not in (SOURCE_FEED, SOURCE_CATEGORY) or not source["id"]:
             continue
         if source not in sources:
@@ -81,8 +84,9 @@ def normalize_params(kind: str, raw: Any) -> Dict[str, Any]:
         cap: int = MAX_JUDGED_POSTS if kind == KIND_RANK else MAX_POSTS
         if len(sources) * limit > cap:
             raise ReviewParamsError(
-                f"That is up to {len(sources) * limit} posts; the limit is {cap}. "
-                "Select fewer sources or fewer posts per source"
+                f"That is up to {len(sources) * limit} posts; the limit is {cap}. " + (
+                    f"Use at most {cap // len(sources)} posts from each source, or select fewer sources"
+                )
             )
 
     params: Dict[str, Any] = {"sources": sources, "method": method}

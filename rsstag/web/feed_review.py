@@ -10,6 +10,7 @@ from werkzeug.wrappers import Request, Response
 from rsstag.feed_review.params import (
     DEFAULT_LIMIT, MAX_LIMIT, SOURCE_CATEGORY, SOURCE_FEED, ReviewParamsError, normalize_params,
 )
+from rsstag.feed_review.sources import OTHER_PROVIDER
 from rsstag.feed_reviews import is_stuck
 from rsstag.quality import summarize_category_quality
 from rsstag.tasks import TASK_FEED_REVIEW
@@ -37,7 +38,7 @@ def source_tree(app: "RSSTagApplication", owner: str) -> List[Dict[str, Any]]:
     categories: Dict[str, Dict[str, Any]] = {}
     projection: Dict[str, bool] = {
         "_id": False, "feed_id": True, "title": True, "category_id": True, "category_title": True,
-        "quality": True,
+        "quality": True, "provider": True,
     }
     for feed in app.feeds.get_all(owner, projection=projection):
         category_id: str = str(feed.get("category_id") or "")
@@ -49,7 +50,8 @@ def source_tree(app: "RSSTagApplication", owner: str) -> List[Dict[str, Any]]:
         category["qualities"].append(quality)
         category["feeds"].append({
             "id": str(feed["feed_id"]), "title": str(feed.get("title") or feed["feed_id"]),
-            "quality": quality.get("score"),
+            "quality": quality.get("score"), "posts_scored": quality.get("posts_count"),
+            "provider": str(feed.get("provider") or OTHER_PROVIDER),
         })
     for category in categories.values():
         category["quality"] = (summarize_category_quality(category.pop("qualities")) or {}).get("score")

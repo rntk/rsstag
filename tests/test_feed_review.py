@@ -74,6 +74,27 @@ class TestSimilarity(unittest.TestCase):
         rows = by_key(summarize(compare_texts([source("a", own), source("c", own + rest)])))
         self.assertEqual(rows["a"]["repeated"], 0)
 
+    def test_large_comparison_lists_only_repeating_pairs(self) -> None:
+        sources = [
+            source(str(n), [post(f"{n}-{i}", f"{STORIES[i]} only{n}x{i} own{n}y{i} my{n}z{i}" if n < 2 else
+                                 " ".join(f"w{n}q{i}r{k}" for k in range(8)), i) for i in range(6)])
+            for n in range(45)
+        ]
+        summary = summarize(compare_texts(sources))
+        self.assertEqual(len(summary["sources"]), 45)
+        self.assertEqual([(p["a"], p["b"]) for p in summary["pairs"]], [("feed:0", "feed:1")])
+        self.assertEqual(summary["pairs_total"], 45 * 44 // 2)
+        self.assertLessEqual(len(summary["pairs"][0]["examples"]), 3)
+        self.assertEqual(by_key(summary)["1"]["verdict"], "lead")
+        self.assertEqual(by_key(summary)["0"]["repeated_by"], "feed:1")
+
+    def test_undated_posts_are_always_comparable(self) -> None:
+        dated = source("a", [post(f"a{i}", STORIES[i], i) for i in range(6)])
+        undated = source("b", [post(f"b{i}", STORIES[i]) for i in range(6)])
+        for item in undated.posts:
+            item.date = None
+        self.assertEqual(summarize(compare_texts([dated, undated]))["pairs"][0]["similarity"], 100.0)
+
     def test_empty_sources(self) -> None:
         summary = summarize(compare_texts([source("a", []), source("b", [])]))
         self.assertEqual(summary["pairs"], [])
@@ -156,6 +177,8 @@ class TestParams(unittest.TestCase):
 
     def test_rejects_unusable_requests(self) -> None:
         many = [{"kind": "feed", "id": str(i)} for i in range(20)]
+        with self.assertRaisesRegex(ReviewParamsError, "at most 50 posts"):
+            normalize_params("rank", {"query": "q", "sources": many, "limit": 300})
         for kind, data in (
             ("nope", {}), ("compare", {"sources": [self.A]}), ("ask", {"query": " "}),
             ("rank", {"query": "q"}), ("compare", {"sources": [self.A, self.B], "method": "magic"}),
@@ -163,6 +186,15 @@ class TestParams(unittest.TestCase):
         ):
             with self.subTest(kind=kind, data=str(data)[:60]), self.assertRaises(ReviewParamsError):
                 normalize_params(kind, data)
+
+    def test_hundreds_of_sources_can_be_compared(self) -> None:
+        sources = [{"kind": "feed", "id": str(i)} for i in range(500)]
+        self.assertEqual(len(normalize_params("compare", {"sources": sources})["sources"]), 500)
+
+    def test_only_categories_carry_a_provider(self) -> None:
+        params = normalize_params("ask", {"query": "q", "sources": [
+            {**self.A, "provider": "x"}, {**self.B, "provider": "x"}, self.B]})
+        self.assertEqual(params["sources"], [self.A, {**self.B, "provider": "x"}, self.B])
 
     def test_ask_needs_no_sources(self) -> None:
         self.assertEqual(normalize_params("ask", {"query": "q"})["sources"], [])

@@ -21,6 +21,8 @@ from rsstag.summary_tree.llm import SummaryLLM, SummaryLLMUnavailableError, prep
 from rsstag.summary_tree.parsers import extract_object
 
 MAX_JUDGED_PAIRS: int = 400
+JUDGED_PAIRS_PER_SOURCE: int = 10  # raises the cap for large comparisons
+MAX_JUDGED_PAIRS_LARGE: int = 2000
 DECISION_TEXT_CHARS: int = 3000
 LLM_TEXT_CHARS: int = 1500
 LLM_BATCH: int = 8
@@ -254,7 +256,10 @@ def judge_pairs(
             if match.score < CERTAIN_TEXT:
                 unique.setdefault(match.key, match)
     ordered: List[Match] = sorted(unique.values(), key=lambda match: -match.score)
-    selected: List[Match] = ordered[:MAX_JUDGED_PAIRS]
+    cap: int = min(
+        MAX_JUDGED_PAIRS_LARGE,
+        max(MAX_JUDGED_PAIRS, JUDGED_PAIRS_PER_SOURCE * len(comparison.sources)))
+    selected: List[Match] = ordered[:cap]
     verdicts: Dict[PairKey, bool] = judge.same_story(selected, report) if selected else {}
     return verdicts, {
         "candidates": len(ordered), "judged": len(verdicts), "failed": len(selected) - len(verdicts),

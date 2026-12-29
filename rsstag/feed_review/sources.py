@@ -11,6 +11,7 @@ from rsstag.quality import summarize_category_quality
 from rsstag.summary_tree.filters import decode_lemmas
 from rsstag.summary_tree.sources import _decode_content, html_to_text
 
+OTHER_PROVIDER: str = "other"
 _WORD_RE: re.Pattern = re.compile(r"[^\W\d_]{2,}")
 POST_PROJECTION: Dict[str, bool] = {
     "pid": True, "feed_id": True, "unix_date": True, "url": True, "read": True,
@@ -89,6 +90,11 @@ def _score(quality: Any) -> Optional[float]:
     return float(value) if isinstance(value, (int, float)) else None
 
 
+def feed_provider(feed: Dict[str, Any]) -> str:
+    """Provider of a feed, named like the page's OTHER_PROVIDER when unknown."""
+    return str(feed.get("provider") or OTHER_PROVIDER)
+
+
 class FeedCatalog:
     """All feeds of an owner, looked up by feed or category id."""
 
@@ -98,7 +104,7 @@ class FeedCatalog:
             for feed in db.feeds.find(
                 {"owner": owner},
                 projection={"_id": False, "feed_id": True, "title": True, "category_id": True,
-                            "category_title": True, "quality": True},
+                            "category_title": True, "quality": True, "provider": True},
             )
             if feed.get("feed_id")
         }
@@ -106,10 +112,12 @@ class FeedCatalog:
     def title(self, feed_id: str) -> str:
         return str((self.feeds.get(feed_id) or {}).get("title") or feed_id)
 
-    def category_feed_ids(self, category_id: str) -> List[str]:
+    def category_feed_ids(self, category_id: str, provider: str = "") -> List[str]:
+        """Feeds of a category, optionally only those of one provider."""
         return [
             feed_id for feed_id, feed in self.feeds.items()
             if str(feed.get("category_id") or "") == category_id
+            and (not provider or feed_provider(feed) == provider)
         ]
 
     def resolve(self, selected: Sequence[Dict[str, str]]) -> List[Source]:
@@ -117,11 +125,15 @@ class FeedCatalog:
         resolved: List[Source] = []
         for item in selected:
             key: str = f"{item['kind']}:{item['id']}"
+            provider: str = item.get("provider", "")
             if item["kind"] == SOURCE_CATEGORY:
-                feed_ids: List[str] = self.category_feed_ids(item["id"])
+                feed_ids: List[str] = self.category_feed_ids(item["id"], provider)
                 if not feed_ids:
                     continue
                 title: str = str(self.feeds[feed_ids[0]].get("category_title") or item["id"])
+                if provider:
+                    key = f"{key}@{provider}"
+                    title = f"{title} ({provider})"
                 quality: Any = summarize_category_quality(
                     self.feeds[feed_id].get("quality") or {} for feed_id in feed_ids
                 )

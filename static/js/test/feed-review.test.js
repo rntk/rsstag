@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  categoriesOfProvider,
   filterCategories,
+  listProviders,
   isRunning,
   pairCell,
   renderAnswer,
@@ -30,11 +32,56 @@ test('filterCategories matches feeds and whole categories', () => {
   assert.equal(filterCategories(categories, ' ').length, 2);
 });
 
+test('a category shared by providers is narrowed to the chosen one', () => {
+  const mixed = [
+    {
+      id: 'n',
+      title: 'None',
+      quality: 50,
+      feeds: [
+        { id: 'a', title: 'A', provider: 'telegram', quality: 80, posts_scored: 1 },
+        { id: 'b', title: 'B', provider: 'x', quality: 20, posts_scored: 1 },
+      ],
+    },
+    { id: 't', title: 'T', feeds: [{ id: 'c', title: 'C', provider: 'telegram' }] },
+  ];
+  assert.deepEqual(listProviders(mixed), ['telegram', 'x']);
+  const [none, whole] = categoriesOfProvider(mixed, 'telegram');
+  assert.deepEqual([none.provider, none.quality, none.feeds.length], ['telegram', 80, 1]);
+  assert.equal(whole, mixed[1]);
+  assert.equal(categoriesOfProvider(mixed, 'x').length, 1);
+  assert.match(
+    renderPicker([none], new Map([['category:n@telegram', {}]]), new Set()),
+    /data-provider="telegram"\s+checked/
+  );
+});
+
+test('more than 40 sources show the closest pairs instead of a matrix', () => {
+  const sources = Array.from({ length: 41 }, (_, i) => ({
+    key: `k${i}`,
+    title: `S${i}`,
+    verdict: i === 40 ? 'redundant' : 'keep',
+    repeated_by: i === 40 ? 'k0' : null,
+  }));
+  const pairs = [
+    { a: 'k0', b: 'k40', similarity: 90, a_in_b: 90, b_in_a: 90, topics: 9, examples: [] },
+  ];
+  const html = renderReview({
+    kind: 'compare',
+    status: 'done',
+    params: { sources, method: 'text' },
+    result: { sources, pairs, pairs_total: 820, judging: null },
+  });
+  assert.ok(!html.includes('freview-matrix'));
+  assert.match(html, /1 of 820 pairs/);
+  assert.ok(html.indexOf('S40') < html.indexOf('S39'));
+});
+
 test('renderPicker escapes titles and opens categories holding a selected feed', () => {
   const html = renderPicker(categories, new Map([['feed:b', {}]]), new Set());
   assert.ok(!html.includes('<b>Beta'));
   assert.match(html, /data-category="c" open/);
-  assert.match(html, /data-id="b" checked/);
+  assert.match(html, /data-id="b"\s+checked/);
 });
 
 test('pairCell reads a pair from either side', () => {
