@@ -10,6 +10,7 @@ from rsstag.llm.batch import BatchTaskStatus
 from rsstag.post_grouping import RssTagPostGrouping
 import rsstag.providers.providers as data_providers
 from rsstag.quality import build_scope_key
+from rsstag.feed_reviews import RssTagFeedReviews
 from rsstag.summary_trees import RssTagSummaryTrees
 from rsstag.tags import RssTagTags
 from rsstag.tag_rank import pending_base_rank_query
@@ -61,6 +62,7 @@ TASK_TAGS_COOC_RANK = 35
 TASK_TAGS_EMBED_RANK = 36
 TASK_TAGS_LLM_RANK = 37
 TASK_SUMMARY_TREE = 38
+TASK_FEED_REVIEW = 39
 
 SCOPE_MODE_ALL = "all"
 SCOPE_MODE_POSTS = "posts"
@@ -195,6 +197,7 @@ TASK_LEASE_SECONDS: Dict[int, float] = {
     TASK_RAW_TO_POSTS: 3600.0,
     TASK_ANTHOLOGY: 3600.0,
     TASK_SUMMARY_TREE: 3600.0,
+    TASK_FEED_REVIEW: 3600.0,
     TASK_TAGS_TOPICS: 7200.0,
     TASK_POST_QUALITY: 3600.0,
     TASK_TAGS_CORPUS_RANK: 7200.0,
@@ -464,6 +467,21 @@ class RssTagTasks:
             return data
         task["type"] = TASK_NOOP
         if self._count_pending_summary_trees(task["user"]["sid"]) == 0:
+            self._state.complete(user_task["_id"])
+        else:
+            self._state.release(user_task["_id"])
+        return None
+
+    def _claim_feed_review(self, task: dict, user_task: dict) -> Any:
+        """Claim the oldest pending review; complete the queue task when none is left."""
+        reviews = RssTagFeedReviews(self._db)
+        owner: str = task["user"]["sid"]
+        data = reviews.claim_next(owner)
+        if data:
+            self._state.release(user_task["_id"])
+            return data
+        task["type"] = TASK_NOOP
+        if reviews.count_pending(owner) == 0:
             self._state.complete(user_task["_id"])
         else:
             self._state.release(user_task["_id"])
@@ -869,6 +887,8 @@ class RssTagTasks:
                     self._state.release(user_task["_id"])
             elif user_task["type"] == TASK_SUMMARY_TREE:
                 data = self._claim_summary_tree(task, user_task)
+            elif user_task["type"] == TASK_FEED_REVIEW:
+                data = self._claim_feed_review(task, user_task)
             elif user_task["type"] == TASK_TAGS_RANK:
                 data = []
                 tags_dt = self._db.tags.find(
@@ -1301,6 +1321,10 @@ class RssTagTasks:
                 remove_task = self._count_pending_anthologies(task["user"]["sid"]) == 0
             elif task["type"] == TASK_SUMMARY_TREE:
                 remove_task = self._count_pending_summary_trees(task["user"]["sid"]) == 0
+            elif task["type"] == TASK_FEED_REVIEW:
+                remove_task = (
+                    RssTagFeedReviews(self._db).count_pending(task["user"]["sid"]) == 0
+                )
             elif task["type"] == TASK_TOPIC_MERGE:
                 remove_task = (
                     self._count_pending_topic_merge_docs(task["user"]["sid"], task) == 0
@@ -1491,6 +1515,8 @@ class RssTagTasks:
                     info["count"] = self._count_pending_anthologies(user_id)
                 elif task["type"] == TASK_SUMMARY_TREE:
                     info["count"] = self._count_pending_summary_trees(user_id)
+                elif task["type"] == TASK_FEED_REVIEW:
+                    info["count"] = RssTagFeedReviews(self._db).count_pending(user_id)
                 elif task["type"] == TASK_TOPIC_MERGE:
                     info["count"] = self._count_pending_topic_merge_docs(user_id, task)
                 elif task["type"] == TASK_POST_QUALITY:
@@ -1528,6 +1554,7 @@ class RssTagTasks:
             TASK_SNIPPET_CLUSTERING: "Snippet clustering",
             TASK_ANTHOLOGY: "Anthology generation (supports scoped reprocess)",
             TASK_SUMMARY_TREE: "Summary tree generation",
+            TASK_FEED_REVIEW: "Feed comparison and queries",
             TASK_TOPIC_MERGE: "Topic merge (supports scoped reprocess)",
             TASK_RAW_DOWNLOAD: "Download raw provider data (incremental)",
             TASK_RAW_TO_POSTS: "Convert raw provider data to posts (incremental)",

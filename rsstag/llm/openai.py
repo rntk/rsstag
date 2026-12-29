@@ -68,7 +68,7 @@ class ROpenAI:
         tools: Sequence[ToolDefinition],
         system_msgs: Optional[List[str]] = None,
         messages: Optional[Sequence[dict[str, Any]]] = None,
-        temperature: float = 0.7,
+        temperature: Optional[float] = None,
         tool_choice: str | dict[str, Any] | None = None,
         parallel_tool_calls: bool | None = None,
     ) -> LLMResponse:
@@ -81,8 +81,10 @@ class ROpenAI:
         call_kwargs: dict[str, Any] = {
             "model": self.model,
             "messages": request_messages,
-            "temperature": temperature,
         }
+        # The gpt-5 models reject any temperature but their default.
+        if temperature is not None:
+            call_kwargs["temperature"] = temperature
         if provider_tools:
             call_kwargs["tools"] = provider_tools
         if provider_tools and tool_choice is not None:

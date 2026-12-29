@@ -13,6 +13,7 @@ from rsstag.utils import load_config
 from rsstag.posts import RssTagPosts
 from rsstag.anthologies import RssTagAnthologies
 from rsstag.summary_trees import RssTagSummaryTrees
+from rsstag.feed_reviews import RssTagFeedReviews
 from rsstag.chats import RssTagChats
 from rsstag.paths import RssTagPaths
 from rsstag.quality import RssTagQuality
@@ -43,6 +44,7 @@ import rsstag.web.context_filter_handlers as context_filter_handlers
 import rsstag.web.chats as chats_handlers
 import rsstag.web.anthologies as anthologies_handlers
 import rsstag.web.summary_tree as summary_tree_handlers
+import rsstag.web.feed_review as feed_review_handlers
 import rsstag.web.paths_handlers as paths_handlers
 import rsstag.web.clusters as clusters_handlers
 import rsstag.web.system as system_handlers
@@ -83,6 +85,7 @@ HANDLER_MODULES = (
     chats_handlers,
     anthologies_handlers,
     summary_tree_handlers,
+    feed_review_handlers,
     paths_handlers,
     clusters_handlers,
     system_handlers,
@@ -174,6 +177,8 @@ class RSSTagApplication(object):
         self.anthologies.prepare()
         self.summary_trees = RssTagSummaryTrees(self.db)
         self.summary_trees.prepare()
+        self.feed_reviews = RssTagFeedReviews(self.db)
+        self.feed_reviews.prepare()
         self.paths = RssTagPaths(self.db)
         self.paths.prepare()
         self.quality = RssTagQuality(self.db)

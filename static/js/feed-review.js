@@ -1,0 +1,308 @@
+/* global window, document, setTimeout, clearTimeout, confirm */
+// Feed review page: pick feeds, then compare them, ask about them or rank them.
+import { escapeHtml, fetchJson, postJson, readJsonScript } from './libs/anthology-common.js';
+import {
+  KINDS,
+  METHOD_LABELS,
+  filterCategories,
+  isRunning,
+  renderHistory,
+  renderPicker,
+  renderReview,
+  sourceKey,
+} from './libs/feed-review-view.js';
+
+const POLL_MS = 2000;
+
+const HINTS = {
+  compare: 'Select at least two categories or feeds.',
+  ask: 'The LLM searches and reads posts itself. Select sources to limit it, or none to use every feed.',
+  rank: 'Scores every selected post against your request, then ranks posts and sources.',
+};
+
+export class FeedReviewPage {
+  constructor(root, data) {
+    this.root = root;
+    this.categories = data.categories || [];
+    this.reviews = data.reviews || [];
+    this.limits = data.limits || { default: 50, max: 300 };
+    this.current = data.current || null;
+    const params = this.current?.params || {};
+    this.kind = this.current?.kind || 'compare';
+    this.selected = new Map();
+    for (const item of params.sources || data.selected || []) {
+      this.selected.set(sourceKey(item.kind, item.id), { kind: item.kind, id: item.id });
+    }
+    this.form = {
+      query: params.query || '',
+      limit: params.limit || this.limits.default,
+      method: params.method || KINDS[this.kind].methods[0],
+    };
+    this.opened = new Set();
+    this.ui = { metric: 'overlap', pair: null };
+    this.timer = null;
+  }
+
+  init() {
+    this.root.innerHTML = `
+      <aside class="freview-sidebar">
+        <input type="search" class="freview-filter" placeholder="Find a feed or category" aria-label="Find a feed or category" />
+        <p><span data-part="count"></span> <button type="button" class="freview-link" data-action="clear">Clear</button></p>
+        <div data-part="picker"></div>
+      </aside>
+      <div class="freview-main">
+        <form class="freview-form" data-part="form"></form>
+        <div data-part="review" aria-live="polite"></div>
+        <div data-part="history"></div>
+      </div>`;
+    this.root.addEventListener('click', (event) => this.onClick(event));
+    this.root.addEventListener('change', (event) => this.onChange(event));
+    this.root.addEventListener('submit', (event) => {
+      event.preventDefault();
+      this.submit();
+    });
+    this.root.querySelector('.freview-filter').addEventListener('input', () => this.drawPicker());
+    // "toggle" does not bubble, so it is caught on the way down.
+    this.part('picker').addEventListener(
+      'toggle',
+      (event) => {
+        const id = event.target.dataset.category;
+        if (event.target.open) {
+          this.opened.add(id);
+        } else {
+          this.opened.delete(id);
+        }
+      },
+      true
+    );
+    this.drawPicker();
+    this.drawForm();
+    this.drawReview();
+    this.drawHistory();
+    this.schedulePoll();
+  }
+
+  part(name) {
+    return this.root.querySelector(`[data-part="${name}"]`);
+  }
+
+  // --- drawing -------------------------------------------------------------
+
+  drawPicker() {
+    const needle = this.root.querySelector('.freview-filter').value;
+    const categories = filterCategories(this.categories, needle);
+    const opened = needle.trim() ? new Set(categories.map((item) => item.id)) : this.opened;
+    this.part('picker').innerHTML = renderPicker(categories, this.selected, opened);
+    this.drawCount();
+  }
+
+  drawCount() {
+    this.part('count').textContent = `${this.selected.size} selected`;
+  }
+
+  drawForm() {
+    const kind = KINDS[this.kind];
+    const tabs = Object.entries(KINDS)
+      .map(
+        ([name, item]) =>
+          `<button type="button" class="freview-tab" data-action="kind" data-kind="${name}" aria-pressed="${name === this.kind}">${item.label}</button>`
+      )
+      .join('');
+    const query =
+      this.kind === 'compare'
+        ? ''
+        : `<textarea name="query" rows="3" required placeholder="${
+            this.kind === 'ask'
+              ? 'Which of these feeds publish original analysis, and which only repost news?'
+              : 'Practical articles about databases with code examples'
+          }" aria-label="${kind.label}">${escapeHtml(this.form.query)}</textarea>`;
+    const limit =
+      this.kind === 'ask'
+        ? ''
+        : `<label>Last posts from each <input name="limit" type="number" min="1" max="${this.limits.max}" value="${escapeHtml(this.form.limit)}" /></label>`;
+    const method =
+      kind.methods.length < 2
+        ? ''
+        : `<label>Judge with <select name="method">${kind.methods
+            .map(
+              (name) =>
+                `<option value="${name}" ${name === this.form.method ? 'selected' : ''}>${METHOD_LABELS[name]}</option>`
+            )
+            .join('')}</select></label>`;
+    this.part('form').innerHTML = `
+      <div class="freview-tabs">${tabs}</div>
+      <p class="freview-muted">${HINTS[this.kind]}</p>
+      ${query}
+      <div class="freview-form__row">${limit}${method}
+        <button type="submit" class="freview-btn">${kind.label}</button>
+        <span class="freview-warning" data-part="error" role="alert"></span>
+      </div>`;
+  }
+
+  drawReview() {
+    this.part('review').innerHTML = renderReview(this.current, this.ui);
+  }
+
+  drawHistory() {
+    this.part('history').innerHTML = renderHistory(this.reviews);
+  }
+
+  showError(message) {
+    this.part('error').textContent = message;
+  }
+
+  // --- events --------------------------------------------------------------
+
+  onChange(event) {
+    const field = event.target;
+    if (field.dataset.kind && field.type === 'checkbox') {
+      const key = sourceKey(field.dataset.kind, field.dataset.id);
+      if (field.checked) {
+        this.selected.set(key, { kind: field.dataset.kind, id: field.dataset.id });
+      } else {
+        this.selected.delete(key);
+      }
+      this.drawCount();
+    } else if (field.name in this.form) {
+      this.form[field.name] = field.value;
+    }
+  }
+
+  onClick(event) {
+    const button = event.target.closest('[data-action]');
+    if (!button) {
+      return;
+    }
+    const actions = {
+      clear: () => {
+        this.selected.clear();
+        this.drawPicker();
+      },
+      'select-feeds': () => this.selectFeeds(button.dataset.category),
+      kind: () => {
+        this.kind = button.dataset.kind;
+        this.form.method = KINDS[this.kind].methods[0];
+        this.drawForm();
+      },
+      metric: () => {
+        this.ui.metric = button.dataset.metric;
+        this.drawReview();
+      },
+      pair: () => {
+        this.ui.pair = Number(button.dataset.pair);
+        this.drawReview();
+        this.root.querySelector('.freview-pair')?.scrollIntoView?.({ block: 'nearest' });
+      },
+      retry: () => this.retry(),
+      delete: () => this.remove(button.closest('tr').dataset.id),
+    };
+    actions[button.dataset.action]?.();
+  }
+
+  selectFeeds(categoryId) {
+    this.selected.delete(sourceKey('category', categoryId));
+    const category = this.categories.find((item) => item.id === categoryId);
+    for (const feed of category?.feeds || []) {
+      this.selected.set(sourceKey('feed', feed.id), { kind: 'feed', id: feed.id });
+    }
+    this.drawPicker();
+  }
+
+  // --- server --------------------------------------------------------------
+
+  async submit() {
+    this.showError('');
+    try {
+      const review = await postJson('/api/feed-reviews', {
+        kind: this.kind,
+        params: { ...this.form, sources: [...this.selected.values()] },
+      });
+      window.history.pushState(null, '', `/compare-feeds/${encodeURIComponent(review.id)}`);
+      this.ui = { metric: 'overlap', pair: null };
+      this.setCurrent(review);
+    } catch (error) {
+      this.showError(error.message);
+    }
+  }
+
+  async retry() {
+    this.showError('');
+    try {
+      this.setCurrent(
+        await postJson(`/api/feed-reviews/${encodeURIComponent(this.current.id)}/retry`, {})
+      );
+    } catch (error) {
+      this.showError(error.message);
+    }
+  }
+
+  async remove(id) {
+    if (!confirm('Delete this review?')) {
+      return;
+    }
+    try {
+      await fetchJson(`/api/feed-reviews/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    } catch (error) {
+      this.showError(error.message);
+      return;
+    }
+    this.reviews = this.reviews.filter((review) => review.id !== id);
+    this.drawHistory();
+    if (this.current?.id === id) {
+      this.current = null;
+      clearTimeout(this.timer);
+      window.history.replaceState(null, '', '/compare-feeds/');
+      this.drawReview();
+    }
+  }
+
+  setCurrent(review) {
+    this.current = review;
+    const index = this.reviews.findIndex((item) => item.id === review.id);
+    if (index < 0) {
+      this.reviews.unshift(review);
+    } else {
+      this.reviews[index] = review;
+    }
+    this.drawReview();
+    this.drawHistory();
+    this.schedulePoll();
+  }
+
+  schedulePoll() {
+    clearTimeout(this.timer);
+    if (isRunning(this.current)) {
+      this.timer = setTimeout(() => this.poll(this.current.id), POLL_MS);
+    }
+  }
+
+  async poll(id) {
+    let review = null;
+    try {
+      review = await fetchJson(`/api/feed-reviews/${encodeURIComponent(id)}`);
+    } catch (error) {
+      this.showError(`Can't refresh the result: ${error.message}`);
+    }
+    if (this.current?.id !== id) {
+      return; // another review was opened meanwhile
+    }
+    if (review) {
+      this.showError('');
+      this.setCurrent(review);
+    } else {
+      this.schedulePoll();
+    }
+  }
+}
+
+export function initFeedReview() {
+  const root = document.getElementById('feed-review-app');
+  const data = readJsonScript('feed-review-data');
+  if (!root || !data) {
+    return null;
+  }
+  const page = new FeedReviewPage(root, data);
+  page.init();
+  window.addEventListener('popstate', () => window.location.reload());
+  return page;
+}

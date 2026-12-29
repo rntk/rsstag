@@ -45,6 +45,8 @@ def _prune_owner_data(app: "RSSTagApplication", owner: str) -> Dict[str, int]:
         "anthology_judgments",
         "summary_trees",
         "summary_tree_llm_cache",
+        "summary_tree_decisions_cache",
+        "feed_reviews",
         "llm_batch_results",
         "llm_cache",
         "post_grouping_cache",
