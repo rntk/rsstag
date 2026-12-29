@@ -16,6 +16,9 @@
             <button id="delete_btn" class="px-4 py-2 bg-error text-on-error rounded-lg text-xs font-bold transition-all active:scale-95 disabled:opacity-50 disabled:scale-100" onclick="confirmDelete()" disabled>
                 Delete Selected (<span id="selected_count">0</span>)
             </button>
+            <button id="compare_btn" class="px-4 py-2 bg-surface-container-high hover:bg-surface-container-highest rounded-lg text-xs font-bold transition-colors disabled:opacity-50" onclick="compareSelected()" disabled>
+                Compare or query selected
+            </button>
         </div>
     </div>
 
@@ -72,9 +75,22 @@
 
             if (count) count.innerText = selected.length;
             if (btn) btn.disabled = selected.length === 0;
+            var compareBtn = document.getElementById('compare_btn');
+            if (compareBtn) compareBtn.disabled = selected.length === 0;
 
             var anyCheckbox = document.querySelectorAll('.category-checkbox, .feed-checkbox').length > 0;
             if (controls) controls.style.display = anyCheckbox ? 'flex' : 'none';
+        }
+
+        function compareSelected() {
+            var params = new URLSearchParams();
+            document.querySelectorAll('.category-checkbox:checked').forEach(function (cb) {
+                params.append('category', cb.getAttribute('data-id'));
+            });
+            document.querySelectorAll('.feed-checkbox:checked').forEach(function (cb) {
+                params.append('feed', cb.getAttribute('data-id'));
+            });
+            window.location.assign('/compare-feeds/?' + params.toString());
         }
 
         function confirmDelete() {

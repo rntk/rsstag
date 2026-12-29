@@ -118,12 +118,39 @@ class Anthropic:
                     extracted_system_msgs.append(str(content))
                 continue
             content = message.get("content")
+            if role == "tool" and message.get("tool_call_id"):
+                normalized.append({"role": "user", "content": [{
+                    "type": "tool_result",
+                    "tool_use_id": str(message["tool_call_id"]),
+                    "content": str(content or ""),
+                }]})
+                continue
+            if role == "assistant" and message.get("tool_calls"):
+                normalized.append(
+                    {"role": role, "content": Anthropic._tool_use_blocks(message)}
+                )
+                continue
             if role == "tool":
                 tool_name = str(message.get("name", "tool")).strip() or "tool"
                 content = f"Tool result from {tool_name}:\n{content}"
                 role = "user"
             normalized.append({"role": role, "content": str(content or "")})
         return normalized, extracted_system_msgs
+
+    @staticmethod
+    def _tool_use_blocks(message: dict[str, Any]) -> list[dict[str, Any]]:
+        """Content blocks for an assistant turn in the OpenAI tool-call format."""
+        blocks: list[dict[str, Any]] = []
+        if message.get("content"):
+            blocks.append({"type": "text", "text": str(message["content"])})
+        for call in message["tool_calls"]:
+            blocks.append({
+                "type": "tool_use",
+                "id": call["id"],
+                "name": call["function"]["name"],
+                "input": dict(parse_arguments(call["function"]["arguments"])),
+            })
+        return blocks
 
     @staticmethod
     def _to_provider_tools(tools: Sequence[ToolDefinition]) -> list[dict[str, Any]]:
@@ -150,6 +177,11 @@ class Anthropic:
                     prev_content.extend(
                         msg["content"] if isinstance(msg["content"], list) else [{"type": "text", "text": msg["content"]}]
                     )
+                elif isinstance(msg["content"], list):
+                    merged[-1]["content"] = [
+                        {"type": "text", "text": prev_content},
+                        *msg["content"],
+                    ]
                 else:
                     merged[-1]["content"] = prev_content + "\n" + msg["content"]
             else:

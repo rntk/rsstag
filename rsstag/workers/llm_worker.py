@@ -2057,6 +2057,20 @@ class LLMWorker(BaseWorker):
     def handle_summary_tree(self, task: Dict[str, Any]) -> bool:
         return self._summary_tree_worker.handle_summary_tree(task)
 
+    def handle_feed_review(self, task: Dict[str, Any]) -> bool:
+        from rsstag.feed_review.runner import FeedReviewRunner
+
+        review: Dict[str, Any] = task.get("data") or {}
+        owner: str = str(task.get("user", {}).get("sid", "")).strip()
+        if not review.get("_id") or not owner:
+            logging.error("Feed review task missing review id or owner: %s", task)
+            return False
+        settings: Dict[str, Any] = dict(task.get("user", {}).get("settings", {}) or {})
+        # The runner records failures on the review itself, so the queue task is
+        # done either way; the user restarts a failed review from its page.
+        FeedReviewRunner(self._db, self._llm, self._config, owner, settings).run(review)
+        return True
+
     def handle_topic_merge(self, task: Dict[str, Any]) -> bool:
         return self._topic_merge_worker.handle_topic_merge(task)
 

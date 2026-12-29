@@ -911,6 +911,36 @@ class RSSTagRoutes:
                 "endpoint": "on_summary_trees_api_retry_post",
                 "methods": ["POST"],
             },
+            {
+                "url": "/compare-feeds/",
+                "endpoint": "on_feed_review_get",
+                "methods": ["GET"],
+            },
+            {
+                "url": "/compare-feeds/<string:review_id>",
+                "endpoint": "on_feed_review_get",
+                "methods": ["GET"],
+            },
+            {
+                "url": "/api/feed-reviews",
+                "endpoint": "on_feed_reviews_api_create_post",
+                "methods": ["POST"],
+            },
+            {
+                "url": "/api/feed-reviews/<string:review_id>",
+                "endpoint": "on_feed_reviews_api_detail_get",
+                "methods": ["GET"],
+            },
+            {
+                "url": "/api/feed-reviews/<string:review_id>",
+                "endpoint": "on_feed_reviews_api_delete",
+                "methods": ["DELETE"],
+            },
+            {
+                "url": "/api/feed-reviews/<string:review_id>/retry",
+                "endpoint": "on_feed_reviews_api_retry_post",
+                "methods": ["POST"],
+            },
             {"url": "/paths", "endpoint": "on_paths_page_get", "methods": ["GET"]},
             {"url": "/api/paths", "endpoint": "on_paths_list_get", "methods": ["GET"]},
             {"url": "/api/paths", "endpoint": "on_paths_create_post", "methods": ["POST"]},
