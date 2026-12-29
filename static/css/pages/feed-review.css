@@ -192,6 +192,32 @@
   overflow-x: auto;
 }
 
+.freview-scroll--tall {
+  max-height: 70dvh;
+  overflow-y: auto;
+
+  & thead {
+    position: sticky;
+    top: 0;
+    background: var(--rsst-surface-canvas);
+  }
+}
+
+.freview-provider {
+  display: flex;
+  align-items: center;
+  gap: var(--rsst-space-2);
+
+  & > select {
+    flex: 1;
+    padding: 6px 8px;
+    border: 1px solid var(--rsst-border);
+    background: var(--rsst-surface-canvas);
+    color: var(--rsst-ink);
+    font: inherit;
+  }
+}
+
 .freview-table {
   width: 100%;
   border-collapse: collapse;

@@ -13,6 +13,13 @@ export const METHOD_LABELS = {
   llm: 'LLM',
 };
 
+// Matches MAX_MATRIX_SOURCES on the server, which lists only the closest pairs above it.
+const MAX_MATRIX_SOURCES = 40;
+
+function isLarge(result) {
+  return result.sources.length > MAX_MATRIX_SOURCES;
+}
+
 const VERDICTS = {
   redundant: 'Covered by other sources, mainly',
   lead: 'Keep: the others repeat it',
@@ -40,18 +47,56 @@ function postLink(pid, text) {
 // Source picker
 // ============================================================
 
-export function sourceKey(kind, id) {
-  return `${kind}:${id}`;
+export function sourceKey(kind, id, provider) {
+  return provider ? `${kind}:${id}@${provider}` : `${kind}:${id}`;
+}
+
+function averageQuality(feeds) {
+  let posts = 0;
+  let total = 0;
+  for (const feed of feeds) {
+    if (feed.posts_scored && feed.quality !== null && feed.quality !== undefined) {
+      posts += feed.posts_scored;
+      total += feed.quality * feed.posts_scored;
+    }
+  }
+  return posts ? total / posts : null;
+}
+
+/**
+ * Categories as one provider sees them. A category shared with other providers
+ * is marked with the provider, so ticking it takes only that provider's feeds.
+ */
+export function categoriesOfProvider(categories, provider) {
+  if (!provider) {
+    return categories;
+  }
+  return categories
+    .map((category) => {
+      const feeds = category.feeds.filter((feed) => feed.provider === provider);
+      return feeds.length === category.feeds.length
+        ? category
+        : { ...category, feeds, provider, quality: averageQuality(feeds) };
+    })
+    .filter((category) => category.feeds.length);
+}
+
+/** @returns {string[]} providers that have feeds, sorted */
+export function listProviders(categories) {
+  const found = categories.flatMap((category) => category.feeds.map((feed) => feed.provider));
+  return [...new Set(found.filter(Boolean))].sort();
 }
 
 function sourceCheckbox(kind, item, selected) {
-  const key = sourceKey(kind, item.id);
+  // Only a category is narrowed by provider; a feed belongs to exactly one.
+  const provider = kind === 'category' ? item.provider : '';
+  const key = sourceKey(kind, item.id, provider);
   const quality =
     item.quality === null || item.quality === undefined
       ? ''
       : `<span class="freview-quality" title="Quality score">${escapeHtml(numberText(item.quality))}</span>`;
   return `<label class="freview-source">
-    <input type="checkbox" data-kind="${kind}" data-id="${escapeHtml(item.id)}" ${selected.has(key) ? 'checked' : ''} ${item.id ? '' : 'disabled'} />
+    <input type="checkbox" data-kind="${kind}" data-id="${escapeHtml(item.id)}" ${provider ? `data-provider="${escapeHtml(provider)}"` : ''} ${selected.has(key) ? 'checked' : ''} ${item.id ? '' : 'disabled'} />
     <span class="freview-source__title">${escapeHtml(item.title)}</span>${quality}
   </label>`;
 }
@@ -114,8 +159,22 @@ function judgingNote(judging, method) {
   return `<p class="${judging.failed ? 'freview-warning' : 'freview-muted'}">${escapeHtml(name)} checked ${judging.judged} uncertain post pairs.${warning}</p>`;
 }
 
+const VERDICT_ORDER = ['redundant', 'lead', 'keep', 'unknown'];
+
+/** Long lists start with the sources to act on; short ones keep the picked order. */
+function orderedSources(result) {
+  if (!isLarge(result)) {
+    return result.sources;
+  }
+  return [...result.sources].sort(
+    (a, b) =>
+      VERDICT_ORDER.indexOf(a.verdict) - VERDICT_ORDER.indexOf(b.verdict) ||
+      (b.repeated_percent ?? -1) - (a.repeated_percent ?? -1)
+  );
+}
+
 function compareSources(result, titles) {
-  const rows = result.sources
+  const rows = orderedSources(result)
     .map((source) => {
       const verdict =
         source.verdict === 'redundant'
@@ -131,7 +190,7 @@ function compareSources(result, titles) {
       </tr>`;
     })
     .join('');
-  return `<div class="freview-scroll"><table class="freview-table">
+  return `<div class="freview-scroll freview-scroll--tall"><table class="freview-table">
     <thead><tr><th>Source</th><th>Repeated elsewhere</th><th>Verdict</th><th>Quality</th><th>Posts per day</th><th>Posts compared</th></tr></thead>
     <tbody>${rows}</tbody></table></div>`;
 }
@@ -170,6 +229,26 @@ function compareMatrix(result, metric) {
   return `<div class="freview-scroll"><table class="freview-table freview-matrix"><thead><tr><th></th>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
 }
 
+/** Too many sources for a matrix: the closest pairs as a list. */
+function comparePairs(result, titles) {
+  if (!result.pairs.length) {
+    return '<p>No two sources published the same posts.</p>';
+  }
+  const rows = result.pairs
+    .map(
+      (pair, index) => `<tr>
+        <td>${escapeHtml(titles[pair.a])}</td><td>${escapeHtml(titles[pair.b])}</td>
+        ${heatCell(pair.similarity)}<button type="button" data-action="pair" data-pair="${index}">${percentText(pair.similarity)}</button></td>
+        <td>${percentText(pair.a_in_b)}</td><td>${percentText(pair.b_in_a)}</td><td>${percentText(pair.topics)}</td></tr>`
+    )
+    .join('');
+  return `<h3>Sources that repeat each other most</h3>
+    <p class="freview-muted">${result.pairs.length} of ${result.pairs_total} pairs. Select a percentage for details.</p>
+    <div class="freview-scroll freview-scroll--tall"><table class="freview-table">
+    <thead><tr><th>A</th><th>B</th><th>Same posts</th><th>A found in B</th><th>B found in A</th><th>Same topics</th></tr></thead>
+    <tbody>${rows}</tbody></table></div>`;
+}
+
 function pairDetails(result, index, titles) {
   const pair = result.pairs[index];
   if (!pair) {
@@ -190,21 +269,27 @@ function pairDetails(result, index, titles) {
   </section>`;
 }
 
-function renderCompare(review, ui) {
-  const result = review.result;
-  const titles = Object.fromEntries(result.sources.map((source) => [source.key, source.title]));
+function renderMatrix(result, ui) {
   const metric = ui.metric === 'topics' ? 'topics' : 'overlap';
   const button = (name, label) =>
     `<button type="button" class="freview-tab" data-action="metric" data-metric="${name}" aria-pressed="${metric === name}">${label}</button>`;
-  return `${judgingNote(result.judging, review.params.method)}
-    ${compareSources(result, titles)}
-    <div class="freview-tabs">${button('overlap', 'Same posts')}${button('topics', 'Same topics')}</div>
+  return `<div class="freview-tabs">${button('overlap', 'Same posts')}${button('topics', 'Same topics')}</div>
     <p class="freview-muted">${
       metric === 'overlap'
         ? 'How much of the row’s posts the column also published, counting only dates both cover.'
         : 'How alike the subjects are, even when the posts differ.'
     } Select a cell for details.</p>
-    ${compareMatrix(result, metric)}
+    ${compareMatrix(result, metric)}`;
+}
+
+function renderCompare(review, ui) {
+  const result = review.result;
+  const titles = Object.fromEntries(result.sources.map((source) => [source.key, source.title]));
+  const covered = result.sources.filter((source) => source.verdict === 'redundant').length;
+  return `<p>${covered} of ${result.sources.length} sources are mostly covered by the others.</p>
+    ${judgingNote(result.judging, review.params.method)}
+    ${compareSources(result, titles)}
+    ${isLarge(result) ? comparePairs(result, titles) : renderMatrix(result, ui)}
     ${pairDetails(result, ui.pair, titles)}`;
 }
 

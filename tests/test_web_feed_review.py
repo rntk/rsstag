@@ -130,6 +130,15 @@ class TestWebFeedReview(MongoWebTestCase):
         self.assertEqual([category["id"] for category in data["categories"]], ["c1", "c2"])
         self.assertEqual(data["selected"], [{"kind": "category", "id": "c1"}, {"kind": "feed", "id": "x"}])
 
+    def test_category_limited_to_one_provider(self) -> None:
+        self.test_db.feeds.update_one({"owner": self.sid, "feed_id": "a"}, {"$set": {"provider": "telegram"}})
+        catalog = FeedCatalog(self.test_db, self.sid)
+        scoped, rest, whole = catalog.resolve([
+            {"kind": "category", "id": "c1", "provider": "telegram"},
+            {"kind": "category", "id": "c1", "provider": "other"}, {"kind": "category", "id": "c1"}])
+        self.assertEqual((scoped.feed_ids, rest.feed_ids, whole.feed_ids), (["a"], ["b"], ["a", "b"]))
+        self.assertEqual((scoped.key, scoped.title), ("category:c1@telegram", "C1 (telegram)"))
+
     # --- tools --------------------------------------------------------------------
 
     def _tools(self, *scope: str) -> PostTools:

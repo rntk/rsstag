@@ -12,11 +12,14 @@ from rsstag.feed_review.params import (
     KIND_ASK, KIND_COMPARE, KIND_RANK, METHOD_DECISIONS, METHOD_TEXT, ReviewParamsError, normalize_params,
 )
 from rsstag.feed_review.ranking import RankingUnavailableError, rank_sources
-from rsstag.feed_review.similarity import Comparison, compare_texts, summarize
+from rsstag.feed_review.similarity import (
+    CANDIDATE_TEXT, CANDIDATE_TEXT_LARGE, MAX_MATRIX_SOURCES, SAME_TEXT, Comparison, compare_texts, summarize,
+)
 from rsstag.feed_review.sources import FeedCatalog, Source, load_newest
 from rsstag.feed_reviews import RssTagFeedReviews
 from rsstag.summary_tree.llm import SummaryLLM
 
+PROGRESS_SECONDS: float = 2.0
 _log: logging.Logger = logging.getLogger("feed_review.runner")
 
 
@@ -76,8 +79,12 @@ class FeedReviewRunner:
         sources: List[Source] = catalog.resolve(params["sources"])
         if len(sources) < len(params["sources"]):
             raise ReviewParamsError("Some of the selected feeds or categories no longer exist")
-        for source in sources:
+        reported: float = time.monotonic()
+        for index, source in enumerate(sources):
             source.posts = load_newest(self._db, self._owner, source.feed_ids, params["limit"], with_words)
+            if time.monotonic() - reported >= PROGRESS_SECONDS:
+                reported = time.monotonic()
+                self._report(index + 1, len(sources))
         return sources
 
     def _judge(self, method: str) -> Judge:
@@ -89,7 +96,10 @@ class FeedReviewRunner:
     # --- kinds ------------------------------------------------------------------
 
     def _compare(self, params: Dict[str, Any], sources: List[Source]) -> Dict[str, Any]:
-        comparison: Comparison = compare_texts(sources)
+        floor: float = SAME_TEXT
+        if params["method"] != METHOD_TEXT:
+            floor = CANDIDATE_TEXT if len(sources) <= MAX_MATRIX_SOURCES else CANDIDATE_TEXT_LARGE
+        comparison: Comparison = compare_texts(sources, floor)
         verdicts: Dict[Any, bool] = {}
         judging: Optional[Dict[str, int]] = None
         if params["method"] != METHOD_TEXT:

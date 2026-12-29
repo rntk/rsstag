@@ -90,7 +90,17 @@
             document.querySelectorAll('.feed-checkbox:checked').forEach(function (cb) {
                 params.append('feed', cb.getAttribute('data-id'));
             });
-            window.location.assign('/compare-feeds/?' + params.toString());
+            var url = '/compare-feeds/?' + params.toString();
+            if (url.length > 4000) {
+                // Hundreds of feeds don't fit in a URL; the page reads this once.
+                var sources = [];
+                params.forEach(function (id, kind) {
+                    sources.push({ kind: kind, id: id });
+                });
+                window.sessionStorage.setItem('compare-feeds-selection', JSON.stringify(sources));
+                url = '/compare-feeds/';
+            }
+            window.location.assign(url);
         }
 
         function confirmDelete() {
